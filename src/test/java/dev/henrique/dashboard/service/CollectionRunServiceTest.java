@@ -10,7 +10,7 @@ import static org.mockito.Mockito.when;
 
 import dev.henrique.collectorrunner.integration.CollectionRunner;
 import dev.henrique.collectorrunner.integration.CollectionSource;
-import com.henrique.collector.source.SourceAccessException;
+import dev.henrique.collector.source.SourceAccessException;
 import dev.henrique.dashboard.domain.CollectionRun;
 import dev.henrique.dashboard.domain.RunStatus;
 import dev.henrique.dashboard.repository.CollectionRunRepository;

@@ -4,8 +4,8 @@ import dev.henrique.collectorrunner.integration.*;
 import dev.henrique.rsscollector.application.RssFeedLinkValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.henrique.collector.feed.RssFeedParser;
-import com.henrique.collector.source.*;
+import dev.henrique.collector.feed.RssFeedParser;
+import dev.henrique.collector.source.*;
 import dev.henrique.dashboard.repository.CollectedItemRepository;
 import dev.henrique.dashboard.repository.ItemRemovalRepository;
 import dev.henrique.dashboard.integration.RemovalAwareCollectionGateway;
@@ -259,7 +259,7 @@ class DashboardRunnerPostgresIT {
                 <title>Integration title</title><link href="https://example.org/item"/>
                 <updated>2026-11-06T00:00:00Z</updated></entry></feed>
                 """;
-            com.henrique.collector.feed.FeedFetcher fetcher = uri -> rss.getBytes(StandardCharsets.UTF_8);
+            dev.henrique.collector.feed.FeedFetcher fetcher = uri -> rss.getBytes(StandardCharsets.UTF_8);
             var parser = new RssFeedParser();
             var service = new CollectorService(new SourceRegistry(), new GoogleNewsCollector(fetcher, parser),
                     new WordPressFeedCollector(fetcher, parser));
