@@ -84,14 +84,14 @@ class MastodonExtraCoverageTest {
     void passwordHashCliAndPrivateHelpersCoverAllBranches() throws Exception {
         assertThrows(IllegalStateException.class, () -> dev.henrique.dashboard.security.PasswordHashCli.main(new String[0]));
 
-        java.lang.reflect.Method toEntity = MastodonIntegrationService.class.getDeclaredMethod("toEntity", com.henrique.mastodon.MastodonPost.class, Instant.class);
+        java.lang.reflect.Method toEntity = MastodonIntegrationService.class.getDeclaredMethod("toEntity", dev.henrique.collectoroauth.MastodonPost.class, Instant.class);
         toEntity.setAccessible(true);
 
-        com.henrique.mastodon.MastodonPost postNullText = new com.henrique.mastodon.MastodonPost("1", "https://m/1", "alice", null, Instant.now());
+        dev.henrique.collectoroauth.MastodonPost postNullText = new dev.henrique.collectoroauth.MastodonPost("1", "https://m/1", "alice", null, Instant.now());
         dev.henrique.dashboard.domain.CollectedItem item1 = (dev.henrique.dashboard.domain.CollectedItem) toEntity.invoke(null, postNullText, Instant.now());
         assertEquals("@alice", item1.getTitle());
 
-        com.henrique.mastodon.MastodonPost postLongText = new com.henrique.mastodon.MastodonPost("2", "https://m/2", "bob", "x".repeat(1500), Instant.now());
+        dev.henrique.collectoroauth.MastodonPost postLongText = new dev.henrique.collectoroauth.MastodonPost("2", "https://m/2", "bob", "x".repeat(1500), Instant.now());
         dev.henrique.dashboard.domain.CollectedItem item2 = (dev.henrique.dashboard.domain.CollectedItem) toEntity.invoke(null, postLongText, Instant.now());
         assertEquals(1000, item2.getTitle().length());
     }
