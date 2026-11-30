@@ -13,7 +13,7 @@ import dev.henrique.collectorrunner.integration.CollectionRunner;
 import dev.henrique.collectorrunner.integration.CollectionSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.henrique.collector.source.SourceAccessException;
+import dev.henrique.collector.source.SourceAccessException;
 import java.net.URI;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;

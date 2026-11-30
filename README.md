@@ -101,3 +101,9 @@ Docker API defaults to 1.44 in the integration profile (`-Ddocker.api.version=..
 ## Pending
 
 Historical social-row migration and public deployment review. Scheduling is available when `DASHBOARD_SCHEDULE_KEY` is configured with 64 hexadecimal characters; scheduled inputs are encrypted at rest.
+
+## Eventos de coleta
+
+Ative `DASHBOARD_EVENTS_ENABLED=true` e configure `KAFKA_BOOTSTRAP_SERVERS` para publicar itens novos de coleta, incluindo RSS via runner, em `collector.items`. A outbox PostgreSQL usa a mesma transação que grava o item. Duplicatas e itens já existentes não geram novos eventos. O tópico pode ser alterado com `DASHBOARD_EVENTS_TOPIC`.
+
+Use `DASHBOARD_EVENTS_RSS_LOCATION` apenas em uma instalação cujas coletas RSS correspondem a um mesmo local conhecido. Esse valor vira `payload.location.query` para a geocodificação automática. Sem configuração, os eventos RSS saem sem localização.

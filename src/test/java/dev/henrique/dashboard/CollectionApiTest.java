@@ -2,7 +2,7 @@ package dev.henrique.dashboard;
 
 import dev.henrique.collectorrunner.integration.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.henrique.collector.source.SourceAccessException;
+import dev.henrique.collector.source.SourceAccessException;
 import java.sql.SQLException;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;

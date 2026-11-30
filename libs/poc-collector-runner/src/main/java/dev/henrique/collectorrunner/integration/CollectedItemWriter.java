@@ -19,14 +19,20 @@ public final class CollectedItemWriter {
             """;
     private final DataSource dataSource;
     private final Clock clock;
+    private final AfterInsert afterInsert;
 
     public CollectedItemWriter(DataSource dataSource) {
         this(dataSource, Clock.systemUTC());
     }
 
     public CollectedItemWriter(DataSource dataSource, Clock clock) {
+        this(dataSource, clock, (connection, item, instant) -> { });
+    }
+
+    public CollectedItemWriter(DataSource dataSource, Clock clock, AfterInsert afterInsert) {
         this.dataSource = Objects.requireNonNull(dataSource);
         this.clock = Objects.requireNonNull(clock);
+        this.afterInsert = Objects.requireNonNull(afterInsert);
     }
 
     /** One independent transaction per batch. First write wins; duplicates never overwrite stored content. */
@@ -48,7 +54,10 @@ public final class CollectedItemWriter {
                         statement.setString(4, item.link());
                         statement.setTimestamp(5, item.publishedAt() == null ? null : Timestamp.from(item.publishedAt()));
                         statement.setTimestamp(6, Timestamp.from(collectedAt));
-                        inserted += statement.executeUpdate();
+                        if (statement.executeUpdate() == 1) {
+                            afterInsert.accept(connection, item, collectedAt);
+                            inserted++;
+                        }
                     }
                 }
                 connection.commit();
@@ -58,6 +67,12 @@ public final class CollectedItemWriter {
                 throw exception;
             }
         }
+    }
+
+    /** Runs only for new rows, before commit, using the existing transaction. */
+    @FunctionalInterface
+    public interface AfterInsert {
+        void accept(Connection connection, CollectedItemInput item, Instant collectedAt) throws SQLException;
     }
 
     public record WriteResult(int inserted, int duplicates) { }

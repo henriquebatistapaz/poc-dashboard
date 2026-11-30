@@ -5,7 +5,7 @@ FROM maven:3.10.0-eclipse-temurin-27 AS build
 COPY libs /opt/libs
 RUN \
     for repo in poc-collector poc-rss-collector poc-collector-runner poc-collector-oauth; do \
-      mvn -B -q -f "/opt/libs/${repo}/pom.xml" -DskipTests install || exit 1 ; \
+      mvn -B -q -f "/opt/libs/${repo}/pom.xml" -Dmaven.test.skip=true install || exit 1 ; \
     done
 WORKDIR /app
 COPY pom.xml /app/pom.xml

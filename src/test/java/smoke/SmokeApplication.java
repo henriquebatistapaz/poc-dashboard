@@ -5,11 +5,11 @@ import dev.henrique.collectorrunner.integration.DefaultCollectionGateway;
 import dev.henrique.rsscollector.application.FeedDocumentFetcher;
 import dev.henrique.rsscollector.application.RssFeedLinkValidator;
 import dev.henrique.rsscollector.application.RssFeedParser;
-import com.henrique.collector.source.CollectorService;
-import com.henrique.collector.source.GoogleNewsCollector;
-import com.henrique.collector.source.SourceAccessException;
-import com.henrique.collector.source.SourceRegistry;
-import com.henrique.collector.source.WordPressFeedCollector;
+import dev.henrique.collector.source.CollectorService;
+import dev.henrique.collector.source.GoogleNewsCollector;
+import dev.henrique.collector.source.SourceAccessException;
+import dev.henrique.collector.source.SourceRegistry;
+import dev.henrique.collector.source.WordPressFeedCollector;
 import dev.henrique.dashboard.DashboardApplication;
 import dev.henrique.dashboard.integration.RemovalAwareCollectionGateway;
 import dev.henrique.dashboard.repository.ItemRemovalRepository;
@@ -78,10 +78,10 @@ public class SmokeApplication {
             return response.body();
         };
 
-        com.henrique.collector.feed.FeedFetcher blockedExternalFetcher = uri -> {
+        dev.henrique.collector.feed.FeedFetcher blockedExternalFetcher = uri -> {
             throw new SourceAccessException("External sources are disabled in smoke mode");
         };
-        var legacyParser = new com.henrique.collector.feed.RssFeedParser();
+        var legacyParser = new dev.henrique.collector.feed.RssFeedParser();
         var collectorService = new CollectorService(
                 new SourceRegistry(),
                 new GoogleNewsCollector(blockedExternalFetcher, legacyParser),

@@ -1,6 +1,17 @@
 spring:
   application:
     name: poc-dashboard
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 10000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/dashboard}
     username: ${DB_USER:dashboard}
@@ -12,6 +23,10 @@ spring:
   flyway:
     enabled: true
 dashboard:
+  events:
+    enabled: ${DASHBOARD_EVENTS_ENABLED:false}
+    topic: ${DASHBOARD_EVENTS_TOPIC:collector.items}
+    rss-location: ${DASHBOARD_EVENTS_RSS_LOCATION:}
   api-key: ${DASHBOARD_API_KEY:}
   admin-email: ${DASHBOARD_ADMIN_EMAIL:}
   admin-password-hash: ${DASHBOARD_ADMIN_PASSWORD_HASH:}
