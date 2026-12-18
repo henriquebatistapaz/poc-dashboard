@@ -1,0 +1,3 @@
+# Sistema com login / uso interno: não indexar. [PENDENTE] confirmar se um dia deve indexar.
+User-agent: *
+Disallow: /

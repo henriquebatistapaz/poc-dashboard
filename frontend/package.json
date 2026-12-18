@@ -7,6 +7,8 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "prebuild": "node scripts/gerar-icones.mjs",
+    "gerar-icones": "node scripts/gerar-icones.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
