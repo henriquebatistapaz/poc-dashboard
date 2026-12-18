@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- [PENDENTE] trocar o loc relativo pela URL absoluta quando o domínio público for confirmado; sistema noindex não deve ser submetido a buscadores. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/</loc></url>
+</urlset>

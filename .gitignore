@@ -34,3 +34,7 @@ target/
 /frontend/playwright-report/
 *.tsbuildinfo
 /frontend/coverage/
+
+# Segredos locais (OG/segurança 2026-12-17)
+*.pem
+*.key
