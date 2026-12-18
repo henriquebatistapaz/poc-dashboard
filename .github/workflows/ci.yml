@@ -85,7 +85,7 @@ jobs:
         run: npm run test:coverage
       - name: Build
         run: npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frontend-coverage
@@ -129,7 +129,7 @@ jobs:
         run: npm run build
       - name: Matriz Playwright e Axe
         run: npx playwright test --config=playwright.config.ts --project="${{ matrix.engine }}" ${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-failures-${{ matrix.engine }}-${{ strategy.job-index }}
@@ -161,7 +161,7 @@ jobs:
         run: npm run build
       - name: Comparar snapshots visuais
         run: npm run test:visual
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: visual-diffs
@@ -191,7 +191,7 @@ jobs:
         run: npm run build
       - name: Executar Lighthouse (3 cold runs por tela principal + acessibilidade)
         run: npm run audit:lighthouse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lighthouse-reports
