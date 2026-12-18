@@ -22,7 +22,7 @@
     "test:smoke": "node scripts/smoke-runner.mjs"
   },
   "dependencies": {
-    "@lucide/vue": "1.69.0",
+    "@lucide/vue": "1.92.0",
     "vue": "3.5.47",
     "vue-i18n": "11.4.18"
   },
