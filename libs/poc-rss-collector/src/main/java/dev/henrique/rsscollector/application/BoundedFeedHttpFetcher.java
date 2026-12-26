@@ -31,7 +31,8 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
     @Override
     public String fetch(String feedUrl) throws IOException {
         URI current = URI.create(feedUrl);
-        for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+        int redirects = 0;
+        while (true) {
             String currentUrl = current.toString();
             if (!linkValidator.resolvesOnlyToPublicAddresses(currentUrl)) {
                 throw new IOException("Feed URL resolves to a non-public or invalid destination");
@@ -49,6 +50,7 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
                     if (location == null || redirects == MAX_REDIRECTS) {
                         throw new IOException("Feed redirect is missing or exceeds the limit");
                     }
+                    redirects++;
                     current = current.resolve(location);
                     if (!linkValidator.isValidFeedUrl(current.toString())) {
                         throw new IOException("Feed redirected to an unsafe URL");
@@ -58,7 +60,9 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
                 if (status < 200 || status >= 300) {
                     throw new IOException("Feed server returned HTTP " + status);
                 }
-                try (var input = connection.getInputStream(); var output = new ByteArrayOutputStream()) {
+                var input = connection.getInputStream();
+                var output = new ByteArrayOutputStream();
+                try {
                     byte[] buffer = new byte[8192];
                     int total = 0;
                     int read;
@@ -68,12 +72,13 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
                         output.write(buffer, 0, read);
                     }
                     return output.toString(StandardCharsets.UTF_8);
+                } finally {
+                    input.close();
                 }
             } finally {
                 connection.disconnect();
             }
         }
-        throw new IOException("Feed redirect limit exceeded");
     }
 
     @FunctionalInterface

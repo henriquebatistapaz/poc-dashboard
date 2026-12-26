@@ -3,7 +3,6 @@ package dev.henrique.rsscollector.application;
 import dev.henrique.rsscollector.domain.FeedItem;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -35,30 +34,20 @@ public class FeedRegistryService {
         this.parser = parser;
     }
 
-    public FeedSummary register(String feedUrl) throws IOException, InterruptedException {
+    public synchronized FeedSummary register(String feedUrl) throws IOException, InterruptedException {
         URI normalizedUrl = normalizeFeedUrl(feedUrl);
         String urlKey = normalizedUrl.toString();
         UUID existingId = feedIdsByUrl.get(urlKey);
         if (existingId != null) return summary(feeds.get(existingId));
-        synchronized (this) {
-            existingId = feedIdsByUrl.get(urlKey);
-            if (existingId != null) return summary(feeds.get(existingId));
-            if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
-        }
-
+        if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
         List<FeedItem> initialItems = fetchItems(urlKey);
-        synchronized (this) {
-            existingId = feedIdsByUrl.get(urlKey);
-            if (existingId != null) return summary(feeds.get(existingId));
-            if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
-            Instant now = Instant.now();
-            FeedState state = new FeedState(UUID.randomUUID(), normalizedUrl, now);
-            initialItems.forEach(state::upsert);
-            state.lastRefreshedAt = now;
-            feeds.put(state.id, state);
-            feedIdsByUrl.put(urlKey, state.id);
-            return summary(state);
-        }
+        Instant now = Instant.now();
+        FeedState state = new FeedState(UUID.randomUUID(), normalizedUrl, now);
+        initialItems.forEach(state::upsert);
+        state.lastRefreshedAt = now;
+        feeds.put(state.id, state);
+        feedIdsByUrl.put(urlKey, state.id);
+        return summary(state);
     }
 
     public List<FeedSummary> listFeeds() {
@@ -106,30 +95,26 @@ public class FeedRegistryService {
         if (!linkValidator.isValidFeedUrl(feedUrl)) {
             throw new IllegalArgumentException("feedUrl must be an absolute public HTTP(S) URL");
         }
-        try {
-            URI source = new URI(feedUrl.trim());
+        {
+            URI source = URI.create(feedUrl.trim());
             String scheme = source.getScheme().toLowerCase(Locale.ROOT);
             String host = source.getHost().toLowerCase(Locale.ROOT);
             int port = source.getPort();
             if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
-            String authority = host.contains(":") ? "[" + host + "]" : host;
-            return new URI(scheme + "://" + authority + (port < 0 ? "" : ":" + port)
-                    + (source.getRawPath() == null ? "" : source.getRawPath())
+            return URI.create(scheme + "://" + host + (port < 0 ? "" : ":" + port)
+                    + source.getRawPath()
                     + (source.getRawQuery() == null ? "" : "?" + source.getRawQuery())).normalize();
-        } catch (URISyntaxException exception) {
-            throw new IllegalArgumentException("feedUrl is invalid", exception);
         }
     }
 
     private static FeedSummary summary(FeedState state) {
-        if (state == null) throw new IllegalStateException("Feed registry entry is unavailable");
         synchronized (state) {
             return new FeedSummary(state.id, state.url, state.createdAt, state.lastRefreshedAt, state.items.size());
         }
     }
 
     private static ItemIdentity identity(FeedItem item) {
-        String id = item.id() == null || item.id().isBlank() ? item.link().toString() : item.id().trim();
+        String id = item.id().trim();
         return new ItemIdentity(item.sourceFeed(), id);
     }
 

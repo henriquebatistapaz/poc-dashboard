@@ -24,21 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class SecurityConfiguration {
     @Bean
     SecurityFilterChain security(HttpSecurity http, @Value("${dashboard.api-key:}") String apiKey, JwtDecoder jwtDecoder) throws Exception {
-        byte[] expected = apiKey.getBytes(StandardCharsets.UTF_8);
-        var filter = new OncePerRequestFilter() {
-            @Override
-            protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                            FilterChain chain) throws ServletException, IOException {
-                String supplied = request.getHeader("X-API-Key");
-                if (SecurityContextHolder.getContext().getAuthentication() == null && expected.length > 0 && supplied != null
-                        && MessageDigest.isEqual(expected, supplied.getBytes(StandardCharsets.UTF_8))) {
-                    var context = SecurityContextHolder.createEmptyContext();
-                    context.setAuthentication(new UsernamePasswordAuthenticationToken("api-reader", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_API_READER"))));
-                    SecurityContextHolder.setContext(context);
-                }
-                chain.doFilter(request, response);
-            }
-        };
+        var filter = apiKeyFilter(apiKey);
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.disable())
@@ -58,5 +44,23 @@ public class SecurityConfiguration {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, error) -> response.sendError(401)))
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    static OncePerRequestFilter apiKeyFilter(String apiKey) {
+        byte[] expected = apiKey.getBytes(StandardCharsets.UTF_8);
+        return new OncePerRequestFilter() {
+            @Override
+            protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                            FilterChain chain) throws ServletException, IOException {
+                String supplied = request.getHeader("X-API-Key");
+                if (SecurityContextHolder.getContext().getAuthentication() == null && expected.length > 0 && supplied != null
+                        && MessageDigest.isEqual(expected, supplied.getBytes(StandardCharsets.UTF_8))) {
+                    var context = SecurityContextHolder.createEmptyContext();
+                    context.setAuthentication(new UsernamePasswordAuthenticationToken("api-reader", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_API_READER"))));
+                    SecurityContextHolder.setContext(context);
+                }
+                chain.doFilter(request, response);
+            }
+        };
     }
 }

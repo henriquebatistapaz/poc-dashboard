@@ -5,22 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+/** Sem TCP: transporte FakeHttp em processo. */
 class MastodonSearchServiceTest {
     private static final String TOKEN = "segredo-de-teste-123";
-    private HttpServer server;
+    private FakeHttp http;
     private final List<String> authHeaders = new CopyOnWriteArrayList<>();
     private final List<String> queries = new CopyOnWriteArrayList<>();
     private int status = 200;
@@ -28,29 +24,18 @@ class MastodonSearchServiceTest {
     private String location;
 
     @BeforeEach
-    void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/api/v2/search", exchange -> {
-            authHeaders.add(exchange.getRequestHeaders().getFirst("Authorization"));
-            queries.add(exchange.getRequestURI().getRawQuery());
-            if (location != null) exchange.getResponseHeaders().add("Location", location);
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
-            }
+    void start() {
+        http = new FakeHttp(request -> {
+            authHeaders.add(request.headers().firstValue("Authorization").orElse(null));
+            queries.add(request.uri().getRawQuery());
+            Map<String, List<String>> headers = location == null ? Map.of()
+                    : Map.of("Location", List.of(location));
+            return new FakeHttp.Reply(status, body.getBytes(StandardCharsets.UTF_8), headers);
         });
-        server.start();
-    }
-
-    @AfterEach
-    void stop() {
-        server.stop(0);
     }
 
     private MastodonSearchService service() {
-        URI instance = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        return new MastodonSearchService(new MastodonConfig(instance, TOKEN));
+        return new MastodonSearchService(new MastodonConfig(URI.create("http://127.0.0.1:9"), TOKEN), http);
     }
 
     @Test

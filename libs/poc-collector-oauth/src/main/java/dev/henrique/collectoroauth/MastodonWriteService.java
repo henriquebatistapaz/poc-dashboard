@@ -39,7 +39,7 @@ public final class MastodonWriteService {
                 .build());
     }
 
-    MastodonWriteService(MastodonConfig config, HttpClient http) {
+    public MastodonWriteService(MastodonConfig config, HttpClient http) {
         if (config == null) throw new IllegalArgumentException("Configuração Mastodon ausente.");
         this.config = config;
         this.http = http;
@@ -98,15 +98,18 @@ public final class MastodonWriteService {
                 .build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
+            InputStream in = response.body();
+            try {
                 checkStatus(response.statusCode());
                 byte[] bytes = readBounded(in);
                 if (bytes.length == 0) return mapper.createObjectNode();
                 JsonNode json = mapper.readTree(bytes);
-                if (json == null || !json.isObject()) {
+                if (!json.isObject()) {
                     throw new MastodonException("Resposta Mastodon malformada.");
                 }
                 return json;
+            } finally {
+                in.close();
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

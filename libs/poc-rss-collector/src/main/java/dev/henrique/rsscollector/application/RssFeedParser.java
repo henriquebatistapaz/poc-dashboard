@@ -128,11 +128,11 @@ public class RssFeedParser {
     }
 
     private URI resolveAtomHref(String feedUrl, String href) {
-        if (href == null || href.isBlank()) return null;
+        if (href.isBlank()) return null;
         try {
             URI resolved = new URI(feedUrl).resolve(href.trim());
             return normalizeHttpUrl(resolved.toString());
-        } catch (URISyntaxException exception) {
+        } catch (URISyntaxException | IllegalArgumentException exception) {
             return null;
         }
     }
@@ -182,7 +182,7 @@ public class RssFeedParser {
     }
 
     private URI normalizeHttpUrl(String value) {
-        if (value == null || value.isBlank()) {
+        if (value == null) {
             return null;
         }
         try {
@@ -194,7 +194,7 @@ public class RssFeedParser {
     }
 
     private void addIfNew(Map<ItemIdentity, FeedItem> items, FeedItem item) {
-        String itemId = item.id() == null || item.id().isBlank() ? item.link().toString() : item.id().trim();
+        String itemId = item.id().trim();
         items.putIfAbsent(new ItemIdentity(item.sourceFeed(), itemId), item);
     }
 
@@ -244,7 +244,6 @@ public class RssFeedParser {
     }
 
     private String localName(Element element) {
-        String localName = element.getLocalName();
-        return localName == null ? element.getTagName() : localName;
+        return element.getLocalName();
     }
 }

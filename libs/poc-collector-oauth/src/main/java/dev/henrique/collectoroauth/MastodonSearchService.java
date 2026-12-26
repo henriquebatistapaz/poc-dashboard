@@ -40,7 +40,7 @@ public final class MastodonSearchService {
                 .build());
     }
 
-    MastodonSearchService(MastodonConfig config, HttpClient http) {
+    public MastodonSearchService(MastodonConfig config, HttpClient http) {
         if (config == null) throw new IllegalArgumentException("Configuração Mastodon ausente.");
         this.config = config;
         this.http = http;
@@ -62,9 +62,12 @@ public final class MastodonSearchService {
                 .build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
+            InputStream body = response.body();
+            try {
                 checkStatus(response.statusCode());
                 return parse(readBounded(body));
+            } finally {
+                body.close();
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -105,7 +108,7 @@ public final class MastodonSearchService {
 
     List<MastodonPost> parse(byte[] bytes) throws IOException {
         JsonNode root = mapper.readTree(bytes);
-        if (root == null || !root.isObject() || !root.path("statuses").isArray()) {
+        if (!root.isObject() || !root.path("statuses").isArray()) {
             throw new MastodonException("Resposta Mastodon sem a coleção statuses esperada.");
         }
         Map<String, MastodonPost> unique = new LinkedHashMap<>();

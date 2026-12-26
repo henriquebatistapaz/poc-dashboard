@@ -23,7 +23,7 @@ export default defineConfig({
     restoreMocks: true,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,vue}'],
+      include: ['src/**/*.{ts,vue}', 'scripts/gerar-icones.mjs', 'scripts/mock-server.mjs'],
       exclude: ['src/**/*.test.ts', 'src/**/*.d.ts'],
       reporter: ['text', 'text-summary', 'json-summary', 'html'],
       thresholds: {

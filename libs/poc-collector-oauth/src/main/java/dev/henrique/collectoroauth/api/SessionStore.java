@@ -11,14 +11,19 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Sessões e logins pendentes em memória. Tokens ficam só no servidor; o cliente recebe um id opaco. */
 public final class SessionStore {
-    private static final Duration PENDING_TTL = Duration.ofMinutes(10);
+    private final Duration pendingTtl;
     private final Duration sessionTtl;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Map<String, PendingLogin> pending = new ConcurrentHashMap<>();
 
     public SessionStore(Duration sessionTtl) {
+        this(sessionTtl, Duration.ofMinutes(10));
+    }
+
+    SessionStore(Duration sessionTtl, Duration pendingTtl) {
         this.sessionTtl = sessionTtl;
+        this.pendingTtl = pendingTtl;
     }
 
     public record Session(String origin, String accessToken, Instant expiresAt) {
@@ -52,7 +57,7 @@ public final class SessionStore {
     }
 
     public void putPending(String state, MastodonOAuthClient.OAuthApp app, String origin) {
-        pending.put(state, new PendingLogin(origin, app, Instant.now().plus(PENDING_TTL)));
+        pending.put(state, new PendingLogin(origin, app, Instant.now().plus(pendingTtl)));
     }
 
     /** Consome o login pendente: cada state só pode ser usado uma vez. */

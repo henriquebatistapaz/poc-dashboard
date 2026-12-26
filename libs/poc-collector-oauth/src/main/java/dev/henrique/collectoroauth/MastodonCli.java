@@ -14,10 +14,13 @@ public final class MastodonCli {
     private MastodonCli() {
     }
 
-    public static void main(String[] args) {
+    interface Searcher { List<MastodonPost> search(String query, int limit); }
+
+    static int run(String[] args, java.util.Map<String, String> env, java.io.PrintStream out,
+                   java.io.PrintStream err, java.util.function.Function<MastodonConfig, Searcher> factory) {
         if (args.length == 0) {
-            System.err.println("Uso: informe o termo de busca. Ex.: \"open data\" 20");
-            System.exit(2);
+            err.println("Uso: informe o termo de busca. Ex.: \"open data\" 20");
+            return 2;
         }
         int limit = 20;
         String query = args[0];
@@ -30,21 +33,22 @@ public final class MastodonCli {
             }
         }
         try {
-            MastodonConfig config = configFromEnvironment();
-            List<MastodonPost> posts = new MastodonSearchService(config).searchPublicStatuses(query, limit);
+            MastodonConfig config = configFromEnvironment(env);
+            List<MastodonPost> posts = factory.apply(config).search(query, limit);
             for (MastodonPost post : posts) {
-                System.out.println(post.id() + "\t" + post.createdAt() + "\t" + post.url() + "\t" + oneLine(post.text()));
+                out.println(post.id() + "\t" + post.createdAt() + "\t" + post.url() + "\t" + oneLine(post.text()));
             }
-            System.out.println("Total: " + posts.size());
+            out.println("Total: " + posts.size());
+            return 0;
         } catch (IllegalArgumentException | MastodonException exception) {
-            System.err.println("Erro: " + exception.getMessage());
-            System.exit(1);
+            err.println("Erro: " + exception.getMessage());
+            return 1;
         }
     }
 
-    static MastodonConfig configFromEnvironment() {
-        String instance = System.getenv().getOrDefault("MASTODON_INSTANCE", DEFAULT_INSTANCE);
-        String token = System.getenv("MASTODON_ACCESS_TOKEN");
+    static MastodonConfig configFromEnvironment(java.util.Map<String, String> env) {
+        String instance = env.getOrDefault("MASTODON_INSTANCE", DEFAULT_INSTANCE);
+        String token = env.get("MASTODON_ACCESS_TOKEN");
         return new MastodonConfig(URI.create(instance), token);
     }
 

@@ -5,49 +5,33 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+/** Sem TCP: transporte FakeHttp em processo. */
 class MastodonOAuthClientTest {
     private static final String REDIRECT = "http://127.0.0.1:8765/callback";
-    private HttpServer server;
+    private FakeHttp http;
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final List<String> paths = new CopyOnWriteArrayList<>();
     private int status = 200;
     private String responseBody = "{}";
 
     @BeforeEach
-    void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            paths.add(exchange.getRequestURI().getPath());
-            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
-            }
+    void start() {
+        http = new FakeHttp(request -> {
+            paths.add(request.uri().getPath());
+            bodies.add(FakeHttp.bodyOf(request));
+            return new FakeHttp.Reply(status, responseBody.getBytes(StandardCharsets.UTF_8), Map.of());
         });
-        server.start();
-    }
-
-    @AfterEach
-    void stop() {
-        server.stop(0);
     }
 
     private MastodonOAuthClient client() {
-        URI instance = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        return new MastodonOAuthClient(new MastodonConfig(instance, "nao-usado-aqui"));
+        return new MastodonOAuthClient("http://127.0.0.1:9", http);
     }
 
     @Test

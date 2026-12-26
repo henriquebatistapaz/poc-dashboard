@@ -82,7 +82,10 @@ class MastodonExtraCoverageTest {
 
     @Test
     void passwordHashCliAndPrivateHelpersCoverAllBranches() throws Exception {
-        assertThrows(IllegalStateException.class, () -> dev.henrique.dashboard.security.PasswordHashCli.main(new String[0]));
+        assertThrows(IllegalArgumentException.class, () -> dev.henrique.dashboard.security.PasswordHashCli.hash(null));
+        assertThrows(IllegalArgumentException.class, () -> dev.henrique.dashboard.security.PasswordHashCli.hash(new char[0]));
+        assertThrows(IllegalArgumentException.class, () -> dev.henrique.dashboard.security.PasswordHashCli.hash("x".repeat(73).toCharArray()));
+        assertTrue(dev.henrique.dashboard.security.PasswordHashCli.hash("senha-teste".toCharArray()).startsWith("$2"));
 
         java.lang.reflect.Method toEntity = MastodonIntegrationService.class.getDeclaredMethod("toEntity", dev.henrique.collectoroauth.MastodonPost.class, Instant.class);
         toEntity.setAccessible(true);

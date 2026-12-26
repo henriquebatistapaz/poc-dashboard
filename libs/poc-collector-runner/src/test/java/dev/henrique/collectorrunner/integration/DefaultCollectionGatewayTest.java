@@ -4,10 +4,7 @@ import dev.henrique.rsscollector.application.RssFeedLinkValidator;
 import dev.henrique.collector.feed.RssFeedParser;
 import dev.henrique.collector.source.*;
 import java.nio.charset.StandardCharsets;
-import java.net.InetSocketAddress;
 import java.net.URI;
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,7 +67,7 @@ class DefaultCollectionGatewayTest {
     }
 
     @Test
-    void dispatchesEveryNewRestSourceThroughLocalFixtures() throws IOException {
+    void dispatchesEveryNewRestSourceThroughLocalFixtures() {
         Map<String, String> bodies = Map.of(
                 "/mastodon", "[{\"id\":\"m1\",\"content\":\"<p>Mastodon fixture</p>\",\"url\":\"https://mastodon.social/@x/1\"}]",
                 "/lemmy", "{\"posts\":[{\"post\":{\"id\":1,\"name\":\"Lemmy fixture\",\"url\":\"https://lemmy.world/post/1\"}}]}",
@@ -82,26 +79,21 @@ class DefaultCollectionGatewayTest {
                 "/wiki", "{\"query\":{\"search\":[{\"pageid\":42,\"title\":\"Wikipedia fixture\"}]}}",
                 "/gitlab", "[{\"id\":7,\"name_with_namespace\":\"org/project\",\"web_url\":\"https://gitlab.com/org/project\"}]",
                 "/hottest.json", "[{\"short_id\":\"abc123\",\"title\":\"Lobsters fixture\",\"url\":\"https://example.test/story\"}]");
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            String path = exchange.getRequestURI().getPath();
+        var http = new FakeHttp(request -> {
+            String path = request.uri().getPath();
             String key = path.startsWith("/mastodon/") ? "/mastodon" : path;
             byte[] body = bodies.getOrDefault(key, "{}").getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
+            return new FakeHttp.Reply(200, body, Map.of("Content-Type", java.util.List.of("application/json")));
         });
-        server.start();
-        try {
-            URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        {
+            URI base = URI.create("http://127.0.0.1:9");
             Map<CollectionSource, URI> endpoints = Map.of(
                     CollectionSource.MASTODON, base.resolve("/mastodon"), CollectionSource.LEMMY, base.resolve("/lemmy"),
                     CollectionSource.DEV_TO, base.resolve("/devto"), CollectionSource.HACKER_NEWS, base.resolve("/hn"),
                     CollectionSource.STACK_EXCHANGE, base.resolve("/stack"), CollectionSource.GITHUB, base.resolve("/github"),
                     CollectionSource.TABNEWS, base.resolve("/tabnews"), CollectionSource.WIKIPEDIA, base.resolve("/wiki"),
                     CollectionSource.GITLAB, base.resolve("/gitlab"), CollectionSource.LOBSTERS, base);
-            var gateway = DefaultCollectionGateway.fromEnvironment(Map.of(), endpoints);
+            var gateway = DefaultCollectionGateway.fromEnvironment(Map.of(), endpoints, http);
             Map<CollectionSource, String> inputs = Map.of(
                     CollectionSource.MASTODON, "java", CollectionSource.LEMMY, "linux", CollectionSource.DEV_TO, "spring",
                     CollectionSource.HACKER_NEWS, "java", CollectionSource.STACK_EXCHANGE, "java",
@@ -121,8 +113,6 @@ class DefaultCollectionGatewayTest {
                     throw new AssertionError("Local REST fixture failed for " + source, exception);
                 }
             }
-        } finally {
-            server.stop(0);
         }
     }
 }
