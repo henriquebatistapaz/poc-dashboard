@@ -10,7 +10,7 @@ Pacote OG/favicon/sitemap/robots + segurança, sem deploy.
   (fundo `#0f172a`, destaque `#2463eb`), `robots.txt` (`Disallow: /`), `sitemap.xml`,
   `site.webmanifest` e `_headers` (CSP, HSTS, nosniff, Referrer-Policy, X-Frame-Options,
   Permissions-Policy, COOP/CORP, X-Robots-Tag).
-- Headers de segurança também no servidor que serve o frontend (nginx/Dockerfile, quando há).
+- Headers de segurança servidos pelo `_headers` acima (Cloudflare Pages/Workers).
 - `frontend/scripts/gerar-icones.mjs`: gera os binários (`icon-32.png`, `apple-touch-icon.png`,
   `icon-192.png`, `icon-512.png`, `favicon.ico`, `og.png` 1200×630) sem dependências;
   roda no `prebuild` (binário não vai por push_files) e via `npm run gerar-icones`.
@@ -19,7 +19,10 @@ Pacote OG/favicon/sitemap/robots + segurança, sem deploy.
 - Teste `seo-seguranca` no frontend cobrindo meta/OG/favicon/manifest/robots/headers.
 
 ## Deploy
-CI apenas; deploy Railway por scripts manuais (railway up) conforme DEPLOY.md. Serviços Railway ligados ao GitHub podem auto-deployar se a integração estiver ativa [PENDENTE confirmar]; ambiente develop consta sem deploy em 22/11/2026.
+Sem deploy. Alvo (decisão do Henrique, 2026-12-26): Cloudflare primeiro —
+front estático em Pages/Workers; API Java/coletores + Postgres pendentes de
+decisão dele. Detalhe em `DEPLOY.md` (raiz do repo). Ambiente develop consta
+sem deploy em 22/11/2026; estado atual [PENDENTE confirmar].
 
 ## Pendências
 - [PENDENTE] Domínio público absoluto para canonical/OG/sitemap (hoje relativos a `/`; não inventar domínio).

@@ -1,96 +1,117 @@
-# Deploy no Railway — poc-dashboard
+# Deploy — poc-dashboard (Cloudflare primeiro)
+
+Decisão do Henrique (2026-12-26): **Cloudflare é o padrão** de deploy; o provedor
+anterior está fora. Vercel só onde já está ou fizer sentido — não é o caminho
+deste projeto. Esta doc descreve o alvo; **nenhum deploy novo foi feito** a
+partir dela, e nenhuma URL de produção está confirmada aqui.
 
 Build Java: OpenJDK 27.0.1.0.3, Spring Boot 4.1.2 e Maven 3.9 ou superior.
 
-Dois ambientes: **develop** (branch `develop`) e **production** (branch `main`). Em cada um há dois serviços e um Postgres.
+Dois ambientes: **develop** (branch `develop`) e **production** (branch `main`).
 
-## Serviços
+## Arquitetura alvo
 
-| Serviço | Pasta (Root Directory) | Config | Porta |
-|---|---|---|---|
-| `poc-dashboard-api` | raiz (`/`) | `railway.toml` + `Dockerfile` | `PORT` (Railway injeta) |
-| `poc-dashboard-web` | `frontend` | `frontend/railway.toml` + `frontend/Dockerfile` | 80 |
-| `postgres` | plugin Railway | — | 5432 |
+| Peça | Onde roda | Estado |
+|---|---|---|
+| Front (`frontend/`, Vue + Vite) | Cloudflare Pages (ou Workers com static assets) — build estático | Alvo definido; publicação [PENDENTE] |
+| API Java (Spring Boot, raiz do repo) + coletores (`libs/`) | Não roda em Pages/Workers (é JVM) | Hospedagem [PENDENTE decisão do Henrique] |
+| Postgres | Junto da decisão da API | [PENDENTE decisão do Henrique] |
 
-O serviço web encaminha `/v1/*`, `/swagger-ui` e `/v3/api-docs` para a API. No Railway, a API precisa ser alcançável pelo nome interno: defina em `poc-dashboard-web` a variável `API_UPSTREAM=http://poc-dashboard-api.railway.internal:8080`.
+### Front na Cloudflare
 
-## 1. Criar o projeto
+- Build: em `frontend/`, `npm run build` (o `prebuild` gera os ícones);
+  saída estática em `frontend/dist`.
+- Headers de segurança já vão no build via `frontend/public/_headers`
+  (formato Cloudflare Pages/Workers). Ver `frontend/docs/SEO-E-SEGURANCA.md`.
+- O front chama a API na mesma origem: `/v1/*`, `/swagger-ui` e
+  `/v3/api-docs` precisam ser encaminhados para a API. Hoje quem faz isso é o
+  nginx (`frontend/nginx.conf`, variável `API_UPSTREAM`); no Pages/Workers o
+  equivalente (proxy via Pages Functions, `_redirects` ou Worker na frente)
+  é [PENDENTE implementar junto da decisão de hospedagem da API] — sem isso,
+  login e chamadas à API não funcionam no front publicado.
+- DNS/rota/custom domain no `h7.app.br` entram na Cloudflare antes do
+  conteúdo, para o nome propagar enquanto o deploy não sai.
 
-1. Railway → **New Project** → **Empty project**, nome `poc-dashboard`.
-2. Crie os ambientes **develop** e **production**.
-3. Em cada ambiente, adicione o plugin **PostgreSQL**.
-4. Em cada ambiente, adicione o serviço **poc-dashboard-api** (GitHub repo `henriquebatistapaz/poc-dashboard`, branch `develop` ou `main`, Root Directory `/`).
-5. Adicione o serviço **poc-dashboard-web** (mesmo repo, Root Directory `frontend`).
+### API Java, coletores e Postgres — pendente
 
-## 2. Variáveis da API (`poc-dashboard-api`)
+A API é Spring Boot (JVM) com coletores das bibliotecas privadas em `libs/`
+(`poc-collector`, `poc-rss-collector`, `poc-collector-runner`) e depende de
+Postgres. Pages/Workers não executam JVM, então a hospedagem da API + banco
+**aguarda decisão do Henrique** — esta doc não inventa provedor, plano nem URL.
+Quando decidir, registrar aqui: onde roda, como o front alcança a API
+(mesma origem via proxy, acima) e onde ficam as variáveis/segredos.
+
+## Variáveis da API
+
+Valem para a hospedagem que for decidida; valores diferentes em develop e
+production, principalmente `DASHBOARD_JWT_SECRET` e `DASHBOARD_API_KEY`.
+Segredos nunca em texto puro no repo — cofre/variáveis do provedor escolhido.
 
 | Variável | Valor |
 |---|---|
-| `DB_URL` | `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
-| `DB_USER` | `${{Postgres.PGUSER}}` |
-| `DB_PASSWORD` | `${{Postgres.PGPASSWORD}}` |
+| `DB_URL` | `jdbc:postgresql://<host>:<porta>/<banco>` do Postgres do ambiente |
+| `DB_USER` | usuário do Postgres do ambiente |
+| `DB_PASSWORD` | senha do Postgres do ambiente |
 | `DASHBOARD_API_KEY` | chave longa e aleatória (`openssl rand -hex 24`) |
 | `DASHBOARD_ADMIN_EMAIL` | e-mail do administrador |
-| `DASHBOARD_ADMIN_PASSWORD` | senha do admin (no Railway: `${{secret(24)}}`); ou `DASHBOARD_ADMIN_PASSWORD_HASH` com hash BCrypt |
+| `DASHBOARD_ADMIN_PASSWORD` | senha do admin; ou `DASHBOARD_ADMIN_PASSWORD_HASH` com hash BCrypt |
 | `DASHBOARD_JWT_SECRET` | segredo de 32+ bytes (`openssl rand -hex 32`), diferente em cada ambiente |
-| `SERVER_ADDRESS` | `0.0.0.0` (sem isso a aplicação só escuta em 127.0.0.1 e o Railway retorna 502) |
-| `PORT` | `8080` (alinhado ao `API_UPSTREAM` do web) |
+| `DASHBOARD_SCHEDULE_KEY` | só se agendamentos forem usados; preservar a mesma chave para não perder agendamentos pendentes |
+| `SERVER_ADDRESS` / `PORT` | conforme a hospedagem decidida (escutar na interface/porta que ela expõe) |
 
-## 2b. Variáveis do web (`poc-dashboard-web`)
+## Build dos coletores
 
-| Variável | Valor |
-|---|---|
-| `API_UPSTREAM` | `http://poc-dashboard-api.railway.internal:8080` |
-
-O nome interno continua `poc-dashboard-api`: o Railway só mudou o nome do serviço, não o hostname privado. Não troque esse valor sem antes confirmar o hostname em `RAILWAY_PRIVATE_DOMAIN` do serviço da API.
-| `PORT` | `80` (o nginx escuta na 80; sem isso o domínio retorna 502) |
-
-> Ordem de deploy: o nginx resolve o endereço da API quando sobe. Depois de redeploy da **API**, faça também redeploy do **web** (`railway redeploy --service poc-dashboard-web -y`), senão o web pode continuar apontando para o endereço antigo e responder 502.
-
-Para `production`, use valores diferentes dos de `develop`, principalmente `DASHBOARD_JWT_SECRET` e `DASHBOARD_API_KEY`.
-
-## 3. Build dos coletores
-
-O código das bibliotecas privadas (`poc-collector`, `poc-rss-collector`, `poc-collector-runner`) fica em `libs/`. O Dockerfile instala as três a partir dali, então o build não precisa de token. Para atualizar `libs/` com o `main` das bibliotecas:
+O código das bibliotecas privadas (`poc-collector`, `poc-rss-collector`, `poc-collector-runner`) fica em `libs/`, então o build não precisa de token. Para atualizar `libs/` com o `main` das bibliotecas:
 
 ```bash
 scripts/sync-libs.sh
 ```
 
-## 4. Deploy
+## Publicação
 
-Pré-requisitos: Railway CLI (`brew install railway`), `railway login` e `railway link` apontando para o projeto.
+[PENDENTE] — sem passo a passo fechado até a decisão da API/Postgres. Regras
+que já valem quando for publicar:
 
-```bash
-scripts/railway-deploy-develop.sh        # branch develop, sem confirmação
-scripts/railway-deploy-production.sh     # branch main, pede para digitar "production"
-```
+- Testes 100% front/back validados e caminho real conferido em localhost
+  (login, navegação, dado renderizado) antes de merge/deploy; conferência
+  enxuta no ar depois.
+- `develop` primeiro; `main`/production só com solicitação do Henrique para
+  aquela entrega.
+- QA pesado (E2E, axe, Lighthouse, screenshots) contra build local/preview,
+  não contra produção.
 
-Os scripts recusam deploy com árvore suja ou na branch errada, rodam `./mvnw test`, `npm test` e `npm run build`, e então enviam API e web com `railway up`.
-
-## 5. Verificação
+## Verificação (quando houver deploy)
 
 - API: `GET https://<api>/v3/api-docs` responde 200.
 - Login: `POST https://<web>/v1/auth/login` com as credenciais do administrador.
 - Painel: `https://<web>/` carrega a tela de login.
 
-## 6. Revisão de segurança antes de production
+## Revisão de segurança antes de production
 
 - Use Postgres, `DASHBOARD_JWT_SECRET` (32+ bytes) e `DASHBOARD_API_KEY` fortes, exclusivos para production; nunca reutilize valores de develop.
 - Configure exatamente uma credencial do admin: `DASHBOARD_ADMIN_PASSWORD` com 12–72 bytes ou `DASHBOARD_ADMIN_PASSWORD_HASH` BCrypt. O bootstrap falha se a configuração estiver incompleta ou inválida.
 - Confirme que nenhum serviço está usando os valores locais padrão de banco; configure `DB_URL`, `DB_USER` e `DB_PASSWORD` do Postgres production.
 - Configure `DASHBOARD_SCHEDULE_KEY` apenas se agendamentos forem usados; preserve a mesma chave para não perder agendamentos pendentes.
-- Web e API usam a mesma origem via proxy nginx; CORS não é necessário. O frontend envia bearer JWT, não cookies; a API é stateless e CSRF fica desativado.
+- Web e API na mesma origem via proxy do front; CORS não é necessário. O frontend envia bearer JWT, não cookies; a API é stateless e CSRF fica desativado.
 - Faça login como admin, confirme expiração do JWT de 15 minutos, acesso negado sem token e bloqueio de operações de admin para `OPERATOR`.
-- Revise variáveis e logs nos dois serviços sem revelar os valores. Este checklist não confirma os valores configurados no Railway; a inspeção de production deve ocorrer antes da promoção.
+- Revise variáveis e logs sem revelar os valores. Este checklist não confirma os valores configurados; a inspeção de production deve ocorrer antes da promoção.
 
 ## Regra de nome de subdomínio (domínio h7.app.br)
 
-Se o deploy usar domínio próprio, o subdomínio leva o nome do projeto no formato `<projeto>-<ambiente>`, ex.: `poc-dashboard-develop.h7.app.br`, não só `develop.h7.app.br`. Assim projetos diferentes não colidem nos ambientes develop e production. Regra completa em `multiapp-infra/infra/docs/DEPLOY_RAILWAY.md` (seção 3.4).
+Se o deploy usar domínio próprio, o subdomínio leva o nome do projeto no formato `<projeto>-<ambiente>`, ex.: `poc-dashboard-develop.h7.app.br`, não só `develop.h7.app.br`. Assim projetos diferentes não colidem nos ambientes develop e production.
 
-## Estado do ambiente develop (22/11/2026)
+## Estado dos ambientes
 
-Detalhes e situação de todos os projetos: `multiapp-infra/infra/docs/DOMINIOS_E_DEPLOY.md`, seção "Estado dos ambientes develop".
+- Registro anterior (22/11/2026): ambiente develop sem deploy da API e do web.
+- Estado atual de DNS/domínios e de qualquer publicação: [PENDENTE confirmar]
+  na Cloudflare antes de afirmar qualquer URL no ar.
 
-- Ambiente `develop` existe, com `poc-dashboard-api`, `poc-dashboard-web` e Postgres. API e web ainda não têm deploy em develop (upload pelo CLI falha com `prefix not found`).
-- Domínios próprios criados no Railway, com DNS pendente: `poc-dashboard-develop.h7.app.br` (web) e `poc-dashboard-api-develop.h7.app.br` (API).
+## Limpeza pendente na subida
+
+Ferramenta/config do provedor anterior, **a remover na subida** desta
+mudança (não editados nesta doc):
+
+- `Dockerfile` e `frontend/Dockerfile`
+- `railway.toml` e `frontend/railway.toml`
+- `scripts/railway-deploy.sh`, `scripts/railway-deploy-develop.sh` e
+  `scripts/railway-deploy-production.sh`
