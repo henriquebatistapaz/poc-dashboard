@@ -2,6 +2,7 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.util.List;
 
 public final class LobstersCollector implements FeedCollector {
@@ -10,6 +11,7 @@ public final class LobstersCollector implements FeedCollector {
 
     public LobstersCollector() { this(ENDPOINT); }
     public LobstersCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    public LobstersCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
 
     @Override public List<FeedItem> collect(String input) {
         String tag = input == null || input.isBlank() ? "hottest"

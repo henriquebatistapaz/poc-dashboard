@@ -98,7 +98,7 @@ public class CollectionRunService {
             // Upstream text can contain a secret feed URL, so only fixed messages are stored.
             // Logs carry only exception class names (never messages or inputs) to aid diagnosis.
             Throwable root = exception;
-            while (root.getCause() != null && root.getCause() != root) {
+            while (root.getCause() != null) {
                 root = root.getCause();
             }
             log.warn("Collection run {} failed: {} (root cause: {})", id,

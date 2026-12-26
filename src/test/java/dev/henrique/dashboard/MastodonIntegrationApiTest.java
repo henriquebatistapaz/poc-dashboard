@@ -9,15 +9,11 @@ import dev.henrique.dashboard.domain.MastodonOauthState;
 import dev.henrique.dashboard.repository.MastodonConnectionRepository;
 import dev.henrique.dashboard.repository.MastodonOauthStateRepository;
 import dev.henrique.dashboard.service.ScheduleInputCipher;
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,13 +31,12 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import dev.henrique.dashboard.security.JwtConfiguration;
 
-/** Fluxo completo de integração Mastodon com um servidor falso em loopback (sem rede real). */
+/** Fluxo completo de integração Mastodon com transporte falso em processo (sem TCP). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class MastodonIntegrationApiTest {
     private static final String GOOD_CODE = "good-code";
     private static final String USER_TOKEN = "user-token-A";
-    private static final HttpServer FAKE_MASTODON = startFakeMastodon();
     private static volatile String lastStatusBody = "";
 
     @Autowired MockMvc mvc;
@@ -52,22 +47,22 @@ class MastodonIntegrationApiTest {
     @Autowired MastodonConnectionRepository connectionRows;
     @Autowired MastodonOauthStateRepository stateRows;
     @Autowired ScheduleInputCipher cipher;
+    @Autowired dev.henrique.dashboard.service.MastodonIntegrationService service;
+
+    @BeforeEach
+    void fakeTransport() { service.setHttpClient(fakeMastodon()); }
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        String instance = "http://127.0.0.1:" + FAKE_MASTODON.getAddress().getPort();
-        registry.add("dashboard.mastodon.allowed-instances", () -> instance);
+        registry.add("dashboard.mastodon.allowed-instances", () -> "http://127.0.0.1:9");
         registry.add("dashboard.schedule-key", () -> "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
         registry.add("dashboard.jwt-secret", () -> "integration-test-secret-at-least-32-bytes");
         registry.add("dashboard.admin-email", () -> "admin@example.org");
         registry.add("dashboard.admin-password-hash", () -> new BCryptPasswordEncoder(4).encode("test-password"));
     }
 
-    @AfterAll
-    static void stop() { FAKE_MASTODON.stop(0); }
-
     private String instance() {
-        return "http://127.0.0.1:" + FAKE_MASTODON.getAddress().getPort();
+        return "http://127.0.0.1:9";
     }
 
     private String token(String subject) {
@@ -267,48 +262,41 @@ class MastodonIntegrationApiTest {
         return params;
     }
 
-    private static HttpServer startFakeMastodon() {
-        try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/api/v1/apps", exchange -> reply(exchange, 200,
-                    "{\"client_id\":\"cid\",\"client_secret\":\"csec\"}"));
-            server.createContext("/oauth/token", exchange -> {
-                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                if (body.contains("code=" + GOOD_CODE)) reply(exchange, 200, "{\"access_token\":\"" + USER_TOKEN + "\"}");
-                else reply(exchange, 400, "{\"error\":\"invalid_grant\"}");
-            });
-            server.createContext("/api/v2/search", exchange -> {
-                if (("Bearer " + USER_TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                    reply(exchange, 200, "{\"statuses\":["
-                            + "{\"id\":\"101\",\"visibility\":\"public\",\"url\":\"https://mastodon.example/@a/101\","
-                            + "\"account\":{\"acct\":\"a\"},\"content\":\"<p>Java rocks</p>\",\"created_at\":\"2026-11-20T10:00:00Z\"},"
-                            + "{\"id\":\"102\",\"visibility\":\"public\",\"url\":\"https://mastodon.example/@b/102\","
-                            + "\"account\":{\"acct\":\"b\"},\"content\":\"Spring Boot\",\"created_at\":\"2026-11-21T10:00:00Z\"}"
-                            + "]}");
-                } else {
-                    reply(exchange, 401, "{\"error\":\"unauthorized\"}");
+    private static FakeHttp fakeMastodon() {
+        return new FakeHttp(request -> {
+            String path = request.uri().getPath();
+            String auth = request.headers().firstValue("Authorization").orElse(null);
+            String body = FakeHttp.bodyOf(request);
+            int status = 200;
+            String json;
+            switch (path) {
+                case "/api/v1/apps" -> json = "{\"client_id\":\"cid\",\"client_secret\":\"csec\"}";
+                case "/oauth/token" -> {
+                    if (body.contains("code=" + GOOD_CODE)) json = "{\"access_token\":\"" + USER_TOKEN + "\"}";
+                    else { status = 400; json = "{\"error\":\"invalid_grant\"}"; }
                 }
-            });
-            server.createContext("/api/v1/statuses", exchange -> {
-                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                if (!("Bearer " + USER_TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                    reply(exchange, 401, "{\"error\":\"The access token is invalid\"}");
-                    return;
+                case "/api/v2/search" -> {
+                    if (("Bearer " + USER_TOKEN).equals(auth)) {
+                        json = "{\"statuses\":["
+                                + "{\"id\":\"101\",\"visibility\":\"public\",\"url\":\"https://mastodon.example/@a/101\","
+                                + "\"account\":{\"acct\":\"a\"},\"content\":\"<p>Java rocks</p>\",\"created_at\":\"2026-11-20T10:00:00Z\"},"
+                                + "{\"id\":\"102\",\"visibility\":\"public\",\"url\":\"https://mastodon.example/@b/102\","
+                                + "\"account\":{\"acct\":\"b\"},\"content\":\"Spring Boot\",\"created_at\":\"2026-11-21T10:00:00Z\"}"
+                                + "]}";
+                    } else { status = 401; json = "{\"error\":\"unauthorized\"}"; }
                 }
-                lastStatusBody = body;
-                reply(exchange, 200, "{\"id\":\"900\",\"url\":\"https://mastodon.example/@me/900\"}");
-            });
-            server.start();
-            return server;
-        } catch (IOException exception) {
-            throw new IllegalStateException(exception);
-        }
-    }
-
-    private static void reply(com.sun.net.httpserver.HttpExchange exchange, int status, String body) throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
+                case "/api/v1/statuses" -> {
+                    if (!("Bearer " + USER_TOKEN).equals(auth)) {
+                        status = 401; json = "{\"error\":\"The access token is invalid\"}";
+                    } else {
+                        lastStatusBody = body;
+                        json = "{\"id\":\"900\",\"url\":\"https://mastodon.example/@me/900\"}";
+                    }
+                }
+                default -> { status = 404; json = "{}"; }
+            }
+            return new FakeHttp.Reply(status, json.getBytes(StandardCharsets.UTF_8),
+                    Map.of("Content-Type", java.util.List.of("application/json")));
+        });
     }
 }

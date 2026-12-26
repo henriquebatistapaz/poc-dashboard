@@ -40,7 +40,7 @@ public final class MastodonOAuthClient {
         this(MastodonConfig.originOf(instance), defaultClient());
     }
 
-    MastodonOAuthClient(String origin, HttpClient http) {
+    public MastodonOAuthClient(String origin, HttpClient http) {
         this.origin = origin;
         this.http = http;
     }
@@ -113,16 +113,19 @@ public final class MastodonOAuthClient {
                 .build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
+            InputStream in = response.body();
+            try {
                 int status = response.statusCode();
                 if (status < 200 || status >= 300) {
                     throw new MastodonException("Falha OAuth na instância Mastodon (HTTP " + status + ").");
                 }
                 JsonNode json = mapper.readTree(readBounded(in));
-                if (json == null || !json.isObject()) {
+                if (!json.isObject()) {
                     throw new MastodonException("Resposta OAuth malformada.");
                 }
                 return json;
+            } finally {
+                in.close();
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

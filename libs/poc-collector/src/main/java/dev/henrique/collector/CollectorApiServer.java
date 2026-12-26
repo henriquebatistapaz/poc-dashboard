@@ -69,6 +69,24 @@ public final class CollectorApiServer implements AutoCloseable {
         server.createContext("/", this::handle);
     }
 
+    /** Sem socket: só o handler, para testes em processo. */
+    CollectorApiServer(CollectorService collector, CollectorStateStore store, SecretBox secretBox,
+                       String apiKey, long retentionDays) {
+        if (apiKey == null || apiKey.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("COLLECTOR_API_KEY must contain at least 32 bytes.");
+        }
+        if (retentionDays < 1 || retentionDays > 3_650) {
+            throw new IllegalArgumentException("COLLECTOR_RETENTION_DAYS must be between 1 and 3650.");
+        }
+        this.server = null;
+        this.executor = null;
+        this.collector = collector;
+        this.store = store;
+        this.secretBox = secretBox;
+        this.apiKey = apiKey.getBytes(StandardCharsets.UTF_8);
+        this.retentionDays = retentionDays;
+    }
+
     public void start() {
         server.start();
     }
@@ -79,11 +97,11 @@ public final class CollectorApiServer implements AutoCloseable {
 
     @Override
     public void close() {
-        server.stop(1);
-        executor.shutdownNow();
+        if (server != null) server.stop(1);
+        if (executor != null) executor.shutdownNow();
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
+    void handle(HttpExchange exchange) throws IOException {
         try {
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
@@ -192,7 +210,7 @@ public final class CollectorApiServer implements AutoCloseable {
         } catch (IOException e) {
             throw new IllegalArgumentException("Request body is not valid JSON.");
         }
-        if (body == null || !body.isObject()) throw new IllegalArgumentException("JSON object required.");
+        if (!body.isObject()) throw new IllegalArgumentException("JSON object required.");
         return body;
     }
 
@@ -269,32 +287,19 @@ public final class CollectorApiServer implements AutoCloseable {
         }
     }
 
-    public static void main(String[] args) throws Exception {
-        var environment = System.getenv();
-        var fetcher = new JdkHttpFeedFetcher();
-        var parser = new RssFeedParser();
-        var registry = new SourceRegistry();
-        var collector = new CollectorService(registry,
-                new GoogleNewsCollector(fetcher, parser),
-                new WordPressFeedCollector(fetcher, parser));
-        SecretBox secretBox = SecretBox.fromEnvironment(environment.get("COLLECTOR_SECRET_KEY"));
-        String apiKey = environment.get("COLLECTOR_API_KEY");
+    /** Configuração vinda do ambiente; o entrypoint fica em CollectorApiServerMain. */
+    record Config(String secretKey, String apiKey, long retentionDays, int port, String bind, Path dataFile) { }
+
+    static Config configFrom(java.util.Map<String, String> environment) {
         long retentionDays = parseLong(environment.getOrDefault("COLLECTOR_RETENTION_DAYS", "30"), "COLLECTOR_RETENTION_DAYS");
         int port = (int) parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
-        String bind = environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1");
-        InetAddress address = InetAddress.getByName(bind);
-        Path dataFile = Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json"));
-        var store = new CollectorStateStore(dataFile);
-        var scheduler = new CollectorScheduler(collector, store, secretBox, retentionDays);
-        var api = new CollectorApiServer(new InetSocketAddress(address, port), collector, store,
-                secretBox, apiKey, retentionDays);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            scheduler.close();
-            api.close();
-        }));
-        store.deleteExpired(Instant.now().minusSeconds(retentionDays * 86_400));
-        scheduler.start();
-        api.start();
+        return new Config(
+                environment.get("COLLECTOR_SECRET_KEY"),
+                environment.get("COLLECTOR_API_KEY"),
+                retentionDays,
+                port,
+                environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1"),
+                Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json")));
     }
 
     private static long parseLong(String value, String name) {

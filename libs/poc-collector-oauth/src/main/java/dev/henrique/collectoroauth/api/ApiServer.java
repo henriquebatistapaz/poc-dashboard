@@ -44,6 +44,13 @@ public final class ApiServer implements AutoCloseable {
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     }
 
+    /** Sem socket: só o handler, para testes em processo. */
+    ApiServer(ApiConfig config, MastodonBackend backend, boolean semSocket) {
+        this.config = config;
+        this.backend = backend;
+        this.server = null;
+    }
+
     public void start() {
         server.start();
     }
@@ -53,10 +60,10 @@ public final class ApiServer implements AutoCloseable {
     }
 
     @Override public void close() {
-        server.stop(0);
+        if (server != null) server.stop(0);
     }
 
-    private void handle(HttpExchange ex) throws IOException {
+    void handle(HttpExchange ex) throws IOException {
         try {
             addCors(ex);
             String method = ex.getRequestMethod();
@@ -216,13 +223,21 @@ public final class ApiServer implements AutoCloseable {
         if (type == null || !type.toLowerCase().startsWith("application/json")) {
             throw new ApiException(415, "Use Content-Type: application/json.");
         }
+        InputStream in = ex.getRequestBody();
         byte[] bytes;
-        try (InputStream in = ex.getRequestBody()) {
+        try {
             bytes = in.readNBytes(MAX_BODY_BYTES + 1);
+        } finally {
+            in.close();
         }
         if (bytes.length > MAX_BODY_BYTES) throw new ApiException(413, "Corpo da requisição grande demais.");
-        JsonNode json = mapper.readTree(bytes);
-        if (json == null || !json.isObject()) throw new IllegalArgumentException("Corpo JSON inválido.");
+        JsonNode json;
+        try {
+            json = mapper.readTree(bytes);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalArgumentException("Corpo JSON inválido.");
+        }
+        if (!json.isObject()) throw new IllegalArgumentException("Corpo JSON inválido.");
         return json;
     }
 
@@ -250,8 +265,11 @@ public final class ApiServer implements AutoCloseable {
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = ex.getResponseBody()) {
+        OutputStream out = ex.getResponseBody();
+        try {
             out.write(bytes);
+        } finally {
+            out.close();
         }
     }
 

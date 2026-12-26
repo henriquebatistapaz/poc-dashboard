@@ -2,6 +2,7 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ public final class WikipediaCollector implements FeedCollector {
 
     public WikipediaCollector() { this(ENDPOINT); }
     public WikipediaCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    public WikipediaCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
 
     @Override public List<FeedItem> collect(String input) {
         String term = RestJsonSupport.requiredInput(input, 200, "Wikipedia query");

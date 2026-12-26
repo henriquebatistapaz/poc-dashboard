@@ -5,21 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+/** Sem TCP: transporte FakeHttp em processo. */
 class MastodonWriteServiceTest {
     private static final String TOKEN = "token-escrita-123";
-    private HttpServer server;
+    private FakeHttp http;
     private final List<String> methods = new CopyOnWriteArrayList<>();
     private final List<String> paths = new CopyOnWriteArrayList<>();
     private final List<String> bodies = new CopyOnWriteArrayList<>();
@@ -28,34 +25,18 @@ class MastodonWriteServiceTest {
     private String responseBody = "{}";
 
     @BeforeEach
-    void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            methods.add(exchange.getRequestMethod());
-            paths.add(exchange.getRequestURI().getPath());
-            authHeaders.add(exchange.getRequestHeaders().getFirst("Authorization"));
-            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
-            if (bytes.length > 0) {
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(bytes);
-                }
-            } else {
-                exchange.close();
-            }
+    void start() {
+        http = new FakeHttp(request -> {
+            methods.add(request.method());
+            paths.add(request.uri().getPath());
+            authHeaders.add(request.headers().firstValue("Authorization").orElse(null));
+            bodies.add(FakeHttp.bodyOf(request));
+            return new FakeHttp.Reply(status, responseBody.getBytes(StandardCharsets.UTF_8), Map.of());
         });
-        server.start();
-    }
-
-    @AfterEach
-    void stop() {
-        server.stop(0);
     }
 
     private MastodonWriteService service() {
-        URI instance = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        return new MastodonWriteService(new MastodonConfig(instance, TOKEN));
+        return new MastodonWriteService(new MastodonConfig(URI.create("http://127.0.0.1:9"), TOKEN), http);
     }
 
     @Test

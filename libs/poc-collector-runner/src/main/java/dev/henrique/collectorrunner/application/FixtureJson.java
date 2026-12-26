@@ -12,7 +12,7 @@ final class FixtureJson {
     static JsonNode read(ObjectMapper mapper, String fixture) {
         try {
             JsonNode root = mapper.readTree(fixture);
-            if (root == null || !root.isObject()) {
+            if (!root.isObject()) {
                 throw new IllegalArgumentException("Fixture root must be a JSON object");
             }
             return root;

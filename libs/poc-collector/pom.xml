@@ -35,8 +35,19 @@
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>${maven-jar-plugin.version}</version>
-        <configuration><archive><manifest><mainClass>dev.henrique.collector.CollectorCli</mainClass></manifest></archive></configuration>
+        <configuration><archive><manifest><mainClass>dev.henrique.collector.CollectorCliMain</mainClass></manifest></archive></configuration>
       </plugin>
-    </plugins>
+    <plugin><groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.16</version>
+<configuration><excludes><exclude>dev/henrique/collector/CollectorCliMain.class</exclude><exclude>dev/henrique/collector/CollectorApiServerMain.class</exclude></excludes></configuration>
+<executions>
+<execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
+<execution><id>report</id><phase>test</phase><goals><goal>report</goal></goals></execution>
+<execution><id>check-100</id><phase>test</phase><goals><goal>check</goal></goals>
+<configuration><rules><rule><element>BUNDLE</element><limits>
+<limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
+<limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
+</limits></rule></rules></configuration></execution>
+</executions></plugin>
+</plugins>
   </build>
 </project>

@@ -1,24 +1,17 @@
 package dev.henrique.collector;
 
 import dev.henrique.collector.feed.FeedItem;
-import dev.henrique.collector.feed.JdkHttpFeedFetcher;
-import dev.henrique.collector.feed.RssFeedParser;
 import dev.henrique.collector.source.*;
 import java.util.List;
 
 public final class CollectorCli {
     private CollectorCli() { }
 
-    public static void main(String[] args) {
+    static int run(String[] args, CollectorService service, java.io.PrintStream out, java.io.PrintStream err) {
         if (args.length < 1) {
-            System.err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews|wikipedia|gitlab|lobsters> [query]");
-            System.exit(2);
+            err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews|wikipedia|gitlab|lobsters> [query]");
+            return 2;
         }
-        var fetcher = new JdkHttpFeedFetcher();
-        var parser = new RssFeedParser();
-        var service = new CollectorService(new SourceRegistry(),
-                new GoogleNewsCollector(fetcher, parser),
-                new WordPressFeedCollector(fetcher, parser));
         try {
             CollectorSource source = switch (args[0].toLowerCase()) {
                 case "google-news" -> CollectorSource.GOOGLE_NEWS;
@@ -43,10 +36,11 @@ public final class CollectorCli {
                 default -> "";
             };
             List<FeedItem> items = service.collect(source, input);
-            System.out.println(FeedItemJson.encode(items));
+            out.println(FeedItemJson.encode(items));
+            return 0;
         } catch (RuntimeException e) {
-            System.err.println(e.getMessage());
-            System.exit(1);
+            err.println(e.getMessage());
+            return 1;
         }
     }
 }

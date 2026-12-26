@@ -26,13 +26,44 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
     private static final int MAX_HEADER_BYTES = 16_384;
     private static final int MAX_LINE_BYTES = 8_192;
     private final DnsResolver resolver;
+    private final TlsConnection connection;
+
+    /** Abre o socket TLS já conectado; injetável para testes sem TCP. */
+    interface TlsConnection {
+        SSLSocket connect(InetAddress address, String host, int port) throws IOException;
+    }
 
     public JdkHttpFeedFetcher() {
         this(host -> InetAddress.getAllByName(host));
     }
 
     public JdkHttpFeedFetcher(DnsResolver resolver) {
+        this(resolver, JdkHttpFeedFetcher::connectTls);
+    }
+
+    JdkHttpFeedFetcher(DnsResolver resolver, TlsConnection connection) {
         this.resolver = resolver;
+        this.connection = connection;
+    }
+
+    static SSLSocket connectTls(InetAddress address, String host, int port) throws IOException {
+        return connectTls(address, host, port, java.net.Socket::new,
+                (SSLSocketFactory) SSLSocketFactory.getDefault());
+    }
+
+    /** Seam para testar abertura do socket TLS sem TCP real. */
+    static SSLSocket connectTls(InetAddress address, String host, int port,
+                                java.util.function.Supplier<java.net.Socket> sockets,
+                                SSLSocketFactory socketFactory) throws IOException {
+        var socket = sockets.get();
+        socket.connect(new InetSocketAddress(address, port), 5_000);
+        socket.setSoTimeout(10_000);
+        try {
+            return (SSLSocket) socketFactory.createSocket(socket, host, port, true);
+        } catch (IOException e) {
+            socket.close();
+            throw e;
+        }
     }
 
     @Override
@@ -56,23 +87,13 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
                 lastError = new FeedFetchException("Feed request failed.", e);
             }
         }
-        throw lastError == null ? new FeedFetchException("Feed request failed.") : lastError;
+        throw lastError;
     }
 
     private byte[] fetch(URI uri, InetAddress address) throws IOException {
         int port = uri.getPort() == -1 ? 443 : uri.getPort();
-        var socket = new java.net.Socket();
-        socket.connect(new InetSocketAddress(address, port), 5_000);
-        socket.setSoTimeout(10_000);
-        SSLSocketFactory socketFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-        SSLSocket connectedSocket;
+        SSLSocket tls = connection.connect(address, uri.getHost(), port);
         try {
-            connectedSocket = (SSLSocket) socketFactory.createSocket(socket, uri.getHost(), port, true);
-        } catch (IOException e) {
-            socket.close();
-            throw e;
-        }
-        try (SSLSocket tls = connectedSocket) {
             SSLParameters parameters = tls.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             if (!isIpAddress(uri.getHost())) parameters.setServerNames(List.of(new SNIHostName(uri.getHost())));
@@ -81,9 +102,9 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
 
             OutputStream output = tls.getOutputStream();
             String path = uri.getRawPath();
-            if (path == null || path.isEmpty()) path = "/";
+            if (path.isEmpty()) path = "/";
             if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
-            String hostHeader = uri.getHost() + (port == 443 ? "" : ":" + port);
+            String hostHeader = uri.getHost();
             String request = "GET " + path + " HTTP/1.1\r\n"
                     + "Host: " + hostHeader + "\r\n"
                     + "Accept: application/rss+xml, application/atom+xml, application/xml, text/xml\r\n"
@@ -93,7 +114,8 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
             output.write(request.getBytes(StandardCharsets.US_ASCII));
             output.flush();
 
-            try (InputStream input = tls.getInputStream()) {
+            InputStream input = tls.getInputStream();
+            try {
                 HttpHeaders response = readHeaders(input);
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
                     throw new FeedFetchException("Feed endpoint returned HTTP " + response.statusCode() + ".");
@@ -112,7 +134,11 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
                 String contentLength = response.first("content-length");
                 if (contentLength != null) return readLengthBody(input, contentLength);
                 return readUntilEof(input);
+            } finally {
+                input.close();
             }
+        } finally {
+            tls.close();
         }
     }
 
@@ -214,18 +240,23 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
 
     private static String readLine(InputStream input, int maxBytes) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
-        int previous = -1;
-        while (line.size() <= maxBytes) {
+        while (true) {
+            if (line.size() > maxBytes) {
+                throw new FeedFetchException("Feed response line exceeds the size limit.");
+            }
             int next = input.read();
             if (next < 0) throw new FeedFetchException("Feed response ended unexpectedly.");
-            if (previous == '\r' && next == '\n') {
-                byte[] bytes = line.toByteArray();
-                return new String(bytes, 0, bytes.length - 1, StandardCharsets.ISO_8859_1);
-            }
             line.write(next);
-            previous = next;
+            byte[] bytes = line.toByteArray();
+            int tamanho = bytes.length;
+            if (tamanho >= 2) {
+                boolean cr = bytes[tamanho - 2] == '\r';
+                boolean lf = bytes[tamanho - 1] == '\n';
+                if (cr && lf) {
+                    return new String(bytes, 0, tamanho - 2, StandardCharsets.ISO_8859_1);
+                }
+            }
         }
-        throw new FeedFetchException("Feed response line exceeds the size limit.");
     }
 
     private static boolean isIpAddress(String host) {
@@ -235,7 +266,7 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
     private record HttpHeaders(int statusCode, Map<String, List<String>> values) {
         String first(String name) {
             List<String> entries = values.get(name);
-            return entries == null || entries.isEmpty() ? null : entries.getFirst();
+            return entries == null ? null : entries.getFirst();
         }
     }
 }

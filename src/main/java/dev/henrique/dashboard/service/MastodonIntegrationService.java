@@ -57,6 +57,7 @@ public class MastodonIntegrationService {
     private final String redirectUri;
     private final String returnUrl;
     private final Clock clock;
+    private HttpClient http;
 
     public MastodonIntegrationService(MastodonAppRepository apps,
                                       MastodonOauthStateRepository states,
@@ -79,10 +80,18 @@ public class MastodonIntegrationService {
         this.clock = Clock.systemUTC();
     }
 
+    /** Test seam sem TCP: transporte HTTP injetado. */
+    public void setHttpClient(HttpClient http) { this.http = http; }
+
+    private MastodonOAuthClient oauth(String origin) {
+        return http == null ? new MastodonOAuthClient(URI.create(origin))
+                : new MastodonOAuthClient(origin, http);
+    }
+
     public URI startConnection(String userId, String instanceInput) {
         requireCipher();
         String origin = allowedOrigin(instanceInput);
-        MastodonOAuthClient client = new MastodonOAuthClient(URI.create(origin));
+        MastodonOAuthClient client = oauth(origin);
         MastodonApp app = apps.findById(origin).orElseGet(() -> registerApp(origin, client));
         String secret = cipher.decrypt(app.getEncryptedClientSecret());
         var oauthApp = new MastodonOAuthClient.OAuthApp(app.getClientId(), secret, redirectUri);
@@ -102,7 +111,7 @@ public class MastodonIntegrationService {
             MastodonApp app = apps.findById(pending.getInstance()).orElseThrow();
             var oauthApp = new MastodonOAuthClient.OAuthApp(app.getClientId(),
                     cipher.decrypt(app.getEncryptedClientSecret()), redirectUri);
-            String token = new MastodonOAuthClient(URI.create(pending.getInstance())).exchangeCode(oauthApp, code);
+            String token = oauth(pending.getInstance()).exchangeCode(oauthApp, code);
             Instant now = Instant.now(clock);
             String encrypted = cipher.encrypt(token);
             var connection = connections.findById(pending.getUserId())
@@ -135,8 +144,10 @@ public class MastodonIntegrationService {
         String token = cipher.decrypt(connection.getEncryptedAccessToken());
         List<MastodonPost> posts;
         try {
-            posts = new MastodonSearchService(new MastodonConfig(URI.create(connection.getInstance()), token))
-                    .searchPublicStatuses(query, limit);
+            var searchService = http == null
+                    ? new MastodonSearchService(new MastodonConfig(URI.create(connection.getInstance()), token))
+                    : new MastodonSearchService(new MastodonConfig(URI.create(connection.getInstance()), token), http);
+            posts = searchService.searchPublicStatuses(query, limit);
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
         } catch (MastodonException exception) {
@@ -186,10 +197,10 @@ public class MastodonIntegrationService {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         try {
-            HttpResponse<String> response = HttpClient.newBuilder()
+            HttpClient client = http == null ? HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NEVER)
-                    .build()
-                    .send(request, HttpResponse.BodyHandlers.ofString());
+                    .build() : http;
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Mastodon rejected the post");
             }
