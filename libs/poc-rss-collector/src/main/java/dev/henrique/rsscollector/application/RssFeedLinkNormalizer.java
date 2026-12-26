@@ -1,7 +1,6 @@
 package dev.henrique.rsscollector.application;
 
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -25,22 +24,18 @@ public class RssFeedLinkNormalizer {
         String scheme = value.getScheme().toLowerCase(Locale.ROOT);
         int port = value.getPort();
         if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
-        try {
-            String host = value.getHost().toLowerCase(Locale.ROOT);
-            String authority = host.contains(":") ? "[" + host + "]" : host;
-            String path = value.getRawPath() == null ? "" : value.getRawPath();
-            String query = normalizeQuery(value.getRawQuery());
-            return new URI(scheme + "://" + authority + (port < 0 ? "" : ":" + port) + path
-                    + (query == null ? "" : "?" + query)).normalize();
-        } catch (URISyntaxException exception) {
-            return null;
-        }
+        String host = value.getHost().toLowerCase(Locale.ROOT);
+        String path = value.getRawPath();
+        String query = normalizeQuery(value.getRawQuery());
+        return URI.create(scheme + "://" + host + (port < 0 ? "" : ":" + port) + path
+                + (query == null ? "" : "?" + query)).normalize();
     }
 
     private String normalizeQuery(String rawQuery) {
         if (rawQuery == null || rawQuery.isEmpty()) return null;
         List<String> kept = new ArrayList<>();
         for (String parameter : rawQuery.split("&", -1)) {
+            if (parameter.isEmpty()) continue;
             String name = parameter.contains("=") ? parameter.substring(0, parameter.indexOf('=')) : parameter;
             String decodedName = URLDecoder.decode(name.replace("+", "%2B"), StandardCharsets.UTF_8)
                     .toLowerCase(Locale.ROOT);

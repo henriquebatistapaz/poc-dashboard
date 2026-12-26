@@ -8,6 +8,10 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class RssFeedLinkValidator {
+    interface DnsResolver { InetAddress[] resolve(String host) throws Exception; }
+    private final DnsResolver resolver;
+    public RssFeedLinkValidator() { this(InetAddress::getAllByName); }
+    RssFeedLinkValidator(DnsResolver resolver) { this.resolver = resolver; }
 
     public boolean isValidFeedUrl(String value) {
         if (value == null || value.isBlank()) {
@@ -17,7 +21,7 @@ public class RssFeedLinkValidator {
             URI uri = new URI(value.trim());
             String scheme = uri.getScheme();
             String host = uri.getHost();
-            if (scheme == null || host == null || host.isBlank() || uri.getUserInfo() != null
+            if (scheme == null || host == null || uri.getUserInfo() != null
                     || uri.getFragment() != null) {
                 return false;
             }
@@ -36,7 +40,7 @@ public class RssFeedLinkValidator {
         try {
             String host = new URI(value.trim()).getHost();
             if (isIpLiteral(host)) return isPublicAddress(InetAddress.getByName(host));
-            InetAddress[] addresses = InetAddress.getAllByName(host);
+            InetAddress[] addresses = resolver.resolve(host);
             if (addresses.length == 0) return false;
             for (InetAddress address : addresses) {
                 if (!isPublicAddress(address)) return false;
@@ -56,12 +60,9 @@ public class RssFeedLinkValidator {
         if (!isIpLiteral(normalized)) {
             return true;
         }
-        try {
-            InetAddress address = InetAddress.getByName(normalized);
-            return isPublicAddress(address);
-        } catch (Exception exception) {
-            return false;
-        }
+        String literal = normalized.startsWith("[")
+                ? normalized.substring(1, normalized.length() - 1) : normalized;
+        return isPublicAddress(InetAddress.ofLiteral(literal));
     }
 
     private boolean isPublicAddress(InetAddress address) {
@@ -74,25 +75,18 @@ public class RssFeedLinkValidator {
             int first = Byte.toUnsignedInt(bytes[0]);
             int second = Byte.toUnsignedInt(bytes[1]);
             int third = Byte.toUnsignedInt(bytes[2]);
-            return first != 0 && first != 10 && first != 127 && first < 224
+            // loopback/site-local/link-local/multicast já saíram no teste acima
+            return first != 0 && first < 240
                     && !(first == 100 && second >= 64 && second <= 127)
-                    && !(first == 169 && second == 254)
-                    && !(first == 172 && second >= 16 && second <= 31)
                     && !(first == 192 && second == 0 && (third == 0 || third == 2))
-                    && !(first == 192 && second == 168)
                     && !(first == 192 && second == 88 && third == 99)
                     && !(first == 198 && (second == 18 || second == 19));
         }
-        if (bytes.length == 16) {
-            boolean documentationRange = Byte.toUnsignedInt(bytes[0]) == 0x20
-                    && Byte.toUnsignedInt(bytes[1]) == 0x01
-                    && Byte.toUnsignedInt(bytes[2]) == 0x0d
-                    && Byte.toUnsignedInt(bytes[3]) == 0xb8;
-            return (bytes[0] & 0xfe) != 0xfc && !documentationRange
-                    && (Byte.toUnsignedInt(bytes[0]) != 0xfe || (bytes[1] & 0xc0) != 0x80)
-                    && Byte.toUnsignedInt(bytes[0]) != 0xff;
-        }
-        return false;
+        boolean documentationRange = Byte.toUnsignedInt(bytes[0]) == 0x20
+                && Byte.toUnsignedInt(bytes[1]) == 0x01
+                && Byte.toUnsignedInt(bytes[2]) == 0x0d
+                && Byte.toUnsignedInt(bytes[3]) == 0xb8;
+        return (bytes[0] & 0xe0) == 0x20 && !documentationRange;
     }
 
     private boolean isIpLiteral(String host) {

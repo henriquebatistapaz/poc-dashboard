@@ -10,13 +10,7 @@ import dev.henrique.dashboard.repository.CollectedItemRepository;
 import dev.henrique.dashboard.repository.ItemRemovalRepository;
 import dev.henrique.dashboard.integration.RemovalAwareCollectionGateway;
 import java.net.URI;
-import java.net.InetSocketAddress;
-import java.io.IOException;
-import com.sun.net.httpserver.HttpServer;
 import java.nio.charset.StandardCharsets;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +19,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -39,12 +35,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
+@AutoConfigureMockMvc
 @Import(DashboardRunnerPostgresIT.FixtureConfiguration.class)
 class DashboardRunnerPostgresIT {
     @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18-alpine");
-    private static final HttpClient http = HttpClient.newHttpClient();
-    @LocalServerPort int port;
+    @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired CollectedItemRepository items;
     @Autowired ItemRemovalRepository removals;
@@ -68,19 +64,20 @@ class DashboardRunnerPostgresIT {
         items.deleteAll();
     }
 
+    /** MockMvc em vez de socket: mesmo Spring MVC/security/DB, sem TCP (sandbox). */
     private ResponseEntity<String> exchange(String path, HttpMethod method, HttpEntity<?> entity) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port).resolve(path));
+        var request = MockMvcRequestBuilders.request(method, path);
         entity.getHeaders().forEach((name, values) -> values.forEach(value -> request.header(name, value)));
-        if (entity.getBody() == null) {
-            request.method(method.name(), HttpRequest.BodyPublishers.noBody());
-        } else {
-            request.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
-            request.method(method.name(), HttpRequest.BodyPublishers.ofString(json.writeValueAsString(entity.getBody())));
+        if (entity.getBody() != null) {
+            request.contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(entity.getBody()));
         }
-        var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        var result = mvc.perform(request).andReturn();
         var headers = new HttpHeaders();
-        response.headers().map().forEach(headers::put);
-        return new ResponseEntity<>(response.body(), headers, HttpStatusCode.valueOf(response.statusCode()));
+        result.getResponse().getHeaderNames().forEach(name ->
+                headers.put(name, result.getResponse().getHeaders(name)));
+        return new ResponseEntity<>(result.getResponse().getContentAsString(), headers,
+                HttpStatusCode.valueOf(result.getResponse().getStatus()));
     }
 
     private String login() throws Exception {
@@ -215,39 +212,30 @@ class DashboardRunnerPostgresIT {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class FixtureConfiguration {
-        @Bean(destroyMethod = "close")
-        FixtureServer restFixtureServer() {
-            try {
-                var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-                Map<String, String> responses = Map.of(
-                        "/mastodon", "[{\"id\":\"rest-1\",\"content\":\"<p>Integration title</p>\",\"url\":\"https://mastodon.social/@demo/1\"}]",
-                        "/lemmy", "{\"posts\":[{\"post\":{\"id\":1,\"name\":\"Integration title\",\"url\":\"https://lemmy.world/post/1\"}}]}",
-                        "/devto", "[{\"id\":2,\"title\":\"Integration title\",\"url\":\"https://dev.to/demo/1\"}]",
-                        "/hn", "{\"hits\":[{\"objectID\":\"3\",\"title\":\"Integration title\",\"url\":\"https://news.ycombinator.com/item?id=3\"}]}",
-                        "/stack", "{\"items\":[{\"question_id\":4,\"title\":\"Integration title\",\"link\":\"https://stackoverflow.com/q/4\"}]}",
-                        "/github", "{\"items\":[{\"id\":5,\"full_name\":\"org/repo\",\"description\":\"Integration title\",\"html_url\":\"https://github.com/org/repo\"}]}",
-                        "/tabnews", "[{\"id\":\"6\",\"owner_username\":\"demo\",\"slug\":\"post\",\"title\":\"Integration title\"}]",
-                        "/w/api.php", "{\"query\":{\"search\":[{\"pageid\":42,\"title\":\"Wikipedia fixture\",\"timestamp\":\"2026-11-18T12:00:00Z\"}]}}",
-                        "/api/v4/projects", "[{\"id\":7,\"name_with_namespace\":\"org/project\",\"web_url\":\"https://gitlab.com/org/project\",\"last_activity_at\":\"2026-11-18T12:00:00Z\"}]",
-                        "/hottest.json", "[{\"short_id\":\"abc123\",\"title\":\"Lobsters fixture\",\"url\":\"https://example.org/lobsters\",\"created_at\":\"2026-11-18T12:00:00Z\"}]");
-                server.createContext("/", exchange -> {
-                    String path = exchange.getRequestURI().getPath();
-                    String key = path.startsWith("/mastodon/") ? "/mastodon" : path;
-                    byte[] body = responses.getOrDefault(key, "{}").getBytes(StandardCharsets.UTF_8);
-                    exchange.getResponseHeaders().set("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(200, body.length);
-                    exchange.getResponseBody().write(body);
-                    exchange.close();
-                });
-                server.start();
-                return new FixtureServer(server);
-            } catch (IOException exception) {
-                throw new IllegalStateException(exception);
-            }
+        @Bean
+        FakeHttp restFixtureHttp() {
+            Map<String, String> responses = Map.of(
+                    "/mastodon", "[{\"id\":\"rest-1\",\"content\":\"<p>Integration title</p>\",\"url\":\"https://mastodon.social/@demo/1\"}]",
+                    "/lemmy", "{\"posts\":[{\"post\":{\"id\":1,\"name\":\"Integration title\",\"url\":\"https://lemmy.world/post/1\"}}]}",
+                    "/devto", "[{\"id\":2,\"title\":\"Integration title\",\"url\":\"https://dev.to/demo/1\"}]",
+                    "/hn", "{\"hits\":[{\"objectID\":\"3\",\"title\":\"Integration title\",\"url\":\"https://news.ycombinator.com/item?id=3\"}]}",
+                    "/stack", "{\"items\":[{\"question_id\":4,\"title\":\"Integration title\",\"link\":\"https://stackoverflow.com/q/4\"}]}",
+                    "/github", "{\"items\":[{\"id\":5,\"full_name\":\"org/repo\",\"description\":\"Integration title\",\"html_url\":\"https://github.com/org/repo\"}]}",
+                    "/tabnews", "[{\"id\":\"6\",\"owner_username\":\"demo\",\"slug\":\"post\",\"title\":\"Integration title\"}]",
+                    "/w/api.php", "{\"query\":{\"search\":[{\"pageid\":42,\"title\":\"Wikipedia fixture\",\"timestamp\":\"2026-11-18T12:00:00Z\"}]}}",
+                    "/api/v4/projects", "[{\"id\":7,\"name_with_namespace\":\"org/project\",\"web_url\":\"https://gitlab.com/org/project\",\"last_activity_at\":\"2026-11-18T12:00:00Z\"}]",
+                    "/hottest.json", "[{\"short_id\":\"abc123\",\"title\":\"Lobsters fixture\",\"url\":\"https://example.org/lobsters\",\"created_at\":\"2026-11-18T12:00:00Z\"}]");
+            return new FakeHttp(request -> {
+                String path = request.uri().getPath();
+                String key = path.startsWith("/mastodon/") ? "/mastodon" : path;
+                byte[] body = responses.getOrDefault(key, "{}").getBytes(StandardCharsets.UTF_8);
+                return new FakeHttp.Reply(200, body,
+                        Map.of("Content-Type", java.util.List.of("application/json")));
+            });
         }
 
         @Bean @Primary
-        CollectionGateway fixtureGateway(FixtureServer server, ItemRemovalRepository removals) {
+        CollectionGateway fixtureGateway(FakeHttp http, ItemRemovalRepository removals) {
             String rss = """
                 <rss version="2.0"><channel><title>test</title><item><guid>fixture-1</guid>
                 <title>Integration title</title><link>https://example.org/item</link>
@@ -267,13 +255,13 @@ class DashboardRunnerPostgresIT {
             // Only upstream fetching/DNS are fixtures: parsers, runner, SQL, Flyway, security and HTTP API are real.
             var existingSources = new DefaultCollectionGateway(service, url -> atom,
                     new dev.henrique.rsscollector.application.RssFeedParser(urls), urls);
-            URI base = URI.create("http://127.0.0.1:" + server.server().getAddress().getPort());
+            URI base = URI.create("http://127.0.0.1:9");
             var restSources = DefaultCollectionGateway.fromEnvironment(Map.of(), Map.of(
                     CollectionSource.MASTODON, base.resolve("/mastodon"), CollectionSource.LEMMY, base.resolve("/lemmy"),
                     CollectionSource.DEV_TO, base.resolve("/devto"), CollectionSource.HACKER_NEWS, base.resolve("/hn"),
                     CollectionSource.STACK_EXCHANGE, base.resolve("/stack"), CollectionSource.GITHUB, base.resolve("/github"),
                     CollectionSource.TABNEWS, base.resolve("/tabnews"), CollectionSource.WIKIPEDIA, base.resolve("/w/api.php"),
-                    CollectionSource.GITLAB, base.resolve("/api/v4/projects"), CollectionSource.LOBSTERS, base));
+                    CollectionSource.GITLAB, base.resolve("/api/v4/projects"), CollectionSource.LOBSTERS, base), http);
             CollectionGateway delegate = (source, input) -> switch (source) {
                 case MASTODON, LEMMY, DEV_TO, HACKER_NEWS, STACK_EXCHANGE, GITHUB, TABNEWS,
                         WIKIPEDIA, GITLAB, LOBSTERS -> restSources.collect(source, input);
@@ -283,7 +271,4 @@ class DashboardRunnerPostgresIT {
         }
     }
 
-    record FixtureServer(HttpServer server) implements AutoCloseable {
-        @Override public void close() { server.stop(0); }
-    }
 }

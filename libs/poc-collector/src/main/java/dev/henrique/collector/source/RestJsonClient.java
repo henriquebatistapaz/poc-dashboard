@@ -68,7 +68,7 @@ final class RestJsonClient {
                         : new ByteArrayInputStream(compressedOrPlain);
                 byte[] bytes = readBounded(decoded);
                 JsonNode root = mapper.readTree(bytes);
-                if (root == null || root.isNull() || !(root.isArray() || root.isObject())) {
+                if (root.isNull() || !(root.isArray() || root.isObject())) {
                     throw new SourceAccessException("REST source returned invalid JSON.");
                 }
                 return root;
@@ -90,7 +90,7 @@ final class RestJsonClient {
     private static boolean isLoopbackHttp(URI uri) {
         return "http".equalsIgnoreCase(uri.getScheme()) && uri.getPort() != 0
                 && (uri.getHost().equalsIgnoreCase("localhost") || uri.getHost().equals("127.0.0.1")
-                || uri.getHost().equals("::1"));
+                || uri.getHost().equals("[::1]"));
     }
 
     private static byte[] readBounded(InputStream input) throws IOException {

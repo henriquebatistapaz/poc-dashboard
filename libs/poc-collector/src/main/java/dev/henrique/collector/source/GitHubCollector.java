@@ -2,6 +2,7 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -11,6 +12,7 @@ public final class GitHubCollector implements FeedCollector {
 
     public GitHubCollector() { this(ENDPOINT); }
     public GitHubCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    public GitHubCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "GitHub query");

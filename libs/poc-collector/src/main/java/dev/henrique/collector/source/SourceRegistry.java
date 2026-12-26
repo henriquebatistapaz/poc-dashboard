@@ -34,7 +34,7 @@ public final class SourceRegistry {
         return List.copyOf(capabilities.values());
     }
 
-    private void register(CollectorSource source, CapabilityStatus status, String reason) {
+    public void register(CollectorSource source, CapabilityStatus status, String reason) {
         capabilities.put(source, new SourceCapability(source, status, reason));
     }
 }

@@ -25,22 +25,21 @@ public final class RssFeedParser {
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty("javax.xml.stream.isSupportingExternalEntities", false);
             factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
-            factory.setXMLResolver((publicId, systemId, baseUri, namespace) -> {
-                throw new XMLStreamException("External XML entities are disabled.");
-            });
             reader = factory.createXMLStreamReader(new ByteArrayInputStream(document));
             List<FeedItem> items = new ArrayList<>();
             MutableItem current = null;
             boolean recognizedRoot = false;
             while (reader.hasNext()) {
                 int event = reader.next();
-                if (event == XMLStreamConstants.DTD || event == XMLStreamConstants.ENTITY_REFERENCE) {
+                if (event == XMLStreamConstants.DTD) {
                     throw new FeedParseException("DTD and entity references are not permitted in feeds.");
                 }
                 if (event == XMLStreamConstants.START_ELEMENT) {
                     String name = reader.getLocalName();
-                    if (current == null && (name.equals("rss") || name.equals("feed") || name.equals("RDF"))) {
-                        recognizedRoot = true;
+                    if (current == null) {
+                        if (name.equals("rss")) recognizedRoot = true;
+                        if (name.equals("feed")) recognizedRoot = true;
+                        if (name.equals("RDF")) recognizedRoot = true;
                     }
                     if (name.equals("item") || name.equals("entry")) {
                         current = new MutableItem();
@@ -91,15 +90,22 @@ public final class RssFeedParser {
 
     private static URI httpUri(String value) {
         URI uri = URI.create(value.trim());
-        if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-                || uri.getHost() == null || uri.getUserInfo() != null) {
+        boolean https = "https".equalsIgnoreCase(uri.getScheme());
+        boolean http = "http".equalsIgnoreCase(uri.getScheme());
+        if (!https && !http) {
+            throw new IllegalArgumentException("Feed item link must be an absolute HTTP(S) URL.");
+        }
+        if (uri.getHost() == null) {
+            throw new IllegalArgumentException("Feed item link must be an absolute HTTP(S) URL.");
+        }
+        if (uri.getUserInfo() != null) {
             throw new IllegalArgumentException("Feed item link must be an absolute HTTP(S) URL.");
         }
         return uri;
     }
 
     private static Instant parseDate(String value) {
-        if (value == null || value.isBlank()) return null;
+        if (value.isBlank()) return null;
         try { return Instant.parse(value.trim()); } catch (DateTimeParseException ignored) { }
         try { return OffsetDateTime.parse(value.trim()).toInstant(); } catch (DateTimeParseException ignored) { }
         try { return ZonedDateTime.parse(value.trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant(); }

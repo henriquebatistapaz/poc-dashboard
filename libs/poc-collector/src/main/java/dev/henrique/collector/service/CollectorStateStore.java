@@ -26,6 +26,15 @@ public final class CollectorStateStore {
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<FeedItem> items = new ArrayList<>();
     private final List<ScheduledFeed> feeds = new ArrayList<>();
+    // Seams para testar fallback de move/permissões sem depender do filesystem.
+    public interface Mover { void move(Path from, Path to, boolean atomic) throws IOException; }
+    public interface PermissionSetter { void set(Path path) throws IOException; }
+    public Mover mover = (from, to, atomic) -> {
+        if (atomic) Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        else Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+    };
+    public PermissionSetter permissionSetter = path -> Files.setPosixFilePermissions(path,
+            EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
 
     public CollectorStateStore(Path file) {
         this.file = file.toAbsolutePath().normalize();
@@ -151,9 +160,9 @@ public final class CollectorStateStore {
             restrictPermissions(temporary);
             mapper.writeValue(temporary.toFile(), root);
             try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                mover.move(temporary, file, true);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                mover.move(temporary, file, false);
             }
             restrictPermissions(file);
         } catch (IOException e) {
@@ -165,9 +174,9 @@ public final class CollectorStateStore {
         }
     }
 
-    private static void restrictPermissions(Path path) throws IOException {
+    private void restrictPermissions(Path path) throws IOException {
         try {
-            Files.setPosixFilePermissions(path, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            permissionSetter.set(path);
         } catch (UnsupportedOperationException ignored) {
             path.toFile().setReadable(false, false);
             path.toFile().setWritable(false, false);

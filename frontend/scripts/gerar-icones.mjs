@@ -4,11 +4,10 @@
 import { deflateSync } from 'node:zlib'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const CFG = {"bg": "#0f172a", "fg": "#f4f7fb", "accent": "#2463eb", "initials": "POC", "title": "Coleta — POC Dashboard", "ogSub": "Seu espaço privado para coletar e explorar c"}
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public')
-mkdirSync(publicDir, { recursive: true })
 
 const FONT = {
   A: ['01110','10001','10001','11111','10001','10001','10001'],
@@ -137,15 +136,26 @@ function og() {
   texto(t, CFG.ogSub, 96, 500, 5, CFG.accent)
   return png(t)
 }
-const saidas = [
-  ['icon-32.png', icone(32)], ['apple-touch-icon.png', icone(180)],
-  ['icon-192.png', icone(192)], ['icon-512.png', icone(512)], ['og.png', og()],
-]
-for (const [nome, dados] of saidas) writeFileSync(join(publicDir, nome), dados)
-const icoPng = icone(32)
-const cab = Buffer.alloc(22)
-cab.writeUInt16LE(1, 2); cab.writeUInt16LE(1, 4)
-cab[6] = 32; cab[7] = 32; cab.writeUInt16LE(1, 10); cab.writeUInt16LE(32, 12)
-cab.writeUInt32LE(icoPng.length, 14); cab.writeUInt32LE(22, 18)
-writeFileSync(join(publicDir, 'favicon.ico'), Buffer.concat([cab, icoPng]))
-console.log('ícones e og.png gerados em public/')
+export function gerarIcones(destino = publicDir) {
+  mkdirSync(destino, { recursive: true })
+  const saidas = [
+    ['icon-32.png', icone(32)], ['apple-touch-icon.png', icone(180)],
+    ['icon-192.png', icone(192)], ['icon-512.png', icone(512)], ['og.png', og()],
+  ]
+  for (const [nome, dados] of saidas) writeFileSync(join(destino, nome), dados)
+  const icoPng = icone(32)
+  const cab = Buffer.alloc(22)
+  cab.writeUInt16LE(1, 2); cab.writeUInt16LE(1, 4)
+  cab[6] = 32; cab[7] = 32; cab.writeUInt16LE(1, 10); cab.writeUInt16LE(32, 12)
+  cab.writeUInt32LE(icoPng.length, 14); cab.writeUInt32LE(22, 18)
+  writeFileSync(join(destino, 'favicon.ico'), Buffer.concat([cab, icoPng]))
+  return saidas.map(([nome]) => nome).concat('favicon.ico')
+}
+
+export { tela, texto }
+
+/* v8 ignore next 4 -- entrypoint CLI; gerarIcones() é testado direto */
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  gerarIcones()
+  console.log('ícones e og.png gerados em public/')
+}

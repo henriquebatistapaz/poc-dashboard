@@ -66,8 +66,8 @@ export const SYNTHETIC_RUNS = [
   },
 ]
 
-export async function startMockServer(distDir) {
-  const server = http.createServer((req, res) => {
+export function mockHandler(distDir) {
+  return (req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1')
     const pathname = reqUrl.pathname
 
@@ -110,8 +110,11 @@ export async function startMockServer(distDir) {
     const ext = path.extname(filePath)
     res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
     fs.createReadStream(filePath).pipe(res)
-  })
+  }
+}
 
+export async function startMockServer(distDir) {
+  const server = http.createServer(mockHandler(distDir))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   return {
