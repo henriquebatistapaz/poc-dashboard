@@ -10,4 +10,4 @@
 - [x] Add backwards-compatible pagination/search at `GET /v1/posts/search`: source, text/author, publication date range; page 0/size 20 defaults and size 100 maximum.
 - [x] Define opt-in retention (`POST_RETENTION_DAYS`, default 0) and keyed takedown by source/external ID; bind the standalone API to loopback by default.
 - [x] Keep fixture adapters behind the existing dashboard `POST /v1/collections` contract; do not add a duplicate fixture-only runner route.
-- [ ] Consider ActiveMQ Classic only if asynchronous job delivery is needed; consider Kafka only for replay or multiple independent consumers.
+- [x] Kafka adopted (PRs #50–#51, 2026-11-28/30): accepted posts are published as `item.collected` to `collector.items` through the `collected_event_outbox` table, opt-in via `RUNNER_EVENTS_ENABLED=true`. ActiveMQ Classic is not used; ingestion stays synchronous (recorded 2026-12-10).

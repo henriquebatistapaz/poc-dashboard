@@ -96,7 +96,8 @@ public class MastodonIntegrationService {
         String secret = cipher.decrypt(app.getEncryptedClientSecret());
         var oauthApp = new MastodonOAuthClient.OAuthApp(app.getClientId(), secret, redirectUri);
         var request = client.authorizationRequest(oauthApp);
-        states.save(new MastodonOauthState(request.state(), userId, origin, Instant.now(clock).plus(STATE_TTL)));
+        states.save(new MastodonOauthState(request.state(), userId, origin, Instant.now(clock).plus(STATE_TTL),
+                request.codeVerifier() == null ? null : cipher.encrypt(request.codeVerifier())));
         return request.url();
     }
 
@@ -111,7 +112,9 @@ public class MastodonIntegrationService {
             MastodonApp app = apps.findById(pending.getInstance()).orElseThrow();
             var oauthApp = new MastodonOAuthClient.OAuthApp(app.getClientId(),
                     cipher.decrypt(app.getEncryptedClientSecret()), redirectUri);
-            String token = oauth(pending.getInstance()).exchangeCode(oauthApp, code);
+            String verifier = pending.getEncryptedCodeVerifier() == null ? null
+                    : cipher.decrypt(pending.getEncryptedCodeVerifier());
+            String token = oauth(pending.getInstance()).exchangeCode(oauthApp, code, verifier);
             Instant now = Instant.now(clock);
             String encrypted = cipher.encrypt(token);
             var connection = connections.findById(pending.getUserId())

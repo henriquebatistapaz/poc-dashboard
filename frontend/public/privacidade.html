@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacidade — POC Dashboard</title>
+    <meta name="description" content="Como o POC Dashboard trata dados: coleta mínima, uso interno, sem rastreamento." />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem; line-height: 1.6; }
+      main { max-width: 42rem; margin: 0 auto; }
+      a { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacidade</h1>
+      <p>O POC Dashboard é uma ferramenta interna, com login, para coletar e explorar
+        conteúdo público. Esta página resume o tratamento de dados (LGPD).</p>
+      <h2>O que é coletado</h2>
+      <ul>
+        <li>Conta de acesso: e-mail e senha (guardada só como hash, nunca em texto puro).</li>
+        <li>Conteúdo coletado das fontes públicas que você mesmo escolhe coletar.</li>
+        <li>Registros mínimos de segurança: tentativas de login e pedidos de redefinição
+          de senha (e-mail e IP, para limitar abuso), apagados após o prazo de retenção.</li>
+        <li>Se você conectar o Mastodon, o token de acesso fica cifrado no banco.</li>
+      </ul>
+      <h2>O que não é coletado</h2>
+      <ul>
+        <li>Sem analytics de terceiros, sem cookies de rastreamento, sem publicidade.</li>
+        <li>O token de sessão fica só na memória do navegador e expira em 15 minutos.</li>
+        <li>Nenhum dado é vendido ou compartilhado com terceiros.</li>
+      </ul>
+      <h2>Seus direitos</h2>
+      <p>Você pode pedir acesso, correção ou exclusão dos seus dados ao administrador
+        da ferramenta. Itens coletados podem ser removidos no próprio painel, com
+        registro do motivo.</p>
+      <p><a href="/">Voltar ao painel</a></p>
+    </main>
+  </body>
+</html>

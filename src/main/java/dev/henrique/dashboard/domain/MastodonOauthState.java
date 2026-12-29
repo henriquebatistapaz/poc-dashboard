@@ -27,10 +27,20 @@ public class MastodonOauthState {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    /** PKCE code_verifier cifrado, so no servidor (nunca vai ao navegador). */
+    @Column(name = "encrypted_code_verifier", length = 2048)
+    private String encryptedCodeVerifier;
+
     public MastodonOauthState(String state, String userId, String instance, Instant expiresAt) {
+        this(state, userId, instance, expiresAt, null);
+    }
+
+    public MastodonOauthState(String state, String userId, String instance, Instant expiresAt,
+                              String encryptedCodeVerifier) {
         this.state = state;
         this.userId = userId;
         this.instance = instance;
         this.expiresAt = expiresAt;
+        this.encryptedCodeVerifier = encryptedCodeVerifier;
     }
 }

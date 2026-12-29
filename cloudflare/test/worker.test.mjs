@@ -80,8 +80,10 @@ test('agendamento + dispatcher, admin users, openapi, historico', async () => {
   assert.equal(users.length,2);
   const op = users.find(u=>u.email==='op@example.com');
   assert.equal((await handle(jsonReq(`/v1/admin/users/${op.id}/deactivate`,{},token), env)).status,204);
-  assert.equal((await handle(req('/v3/api-docs'), env)).status,200);
-  assert.equal((await handle(req('/swagger-ui.html'), env)).status,200);
+  assert.equal((await handle(req('/v3/api-docs'), env)).status,401); // swagger protegido
+  assert.equal((await handle(req('/swagger-ui.html'), env)).status,401);
+  assert.equal((await handle(req('/v3/api-docs',{headers:{Authorization:`Bearer ${token}`}}), env)).status,200);
+  assert.equal((await handle(req('/swagger-ui.html',{headers:{Authorization:`Bearer ${token}`}}), env)).status,200);
   assert.equal((await handle(req('/v1/nao-existe',{headers:{Authorization:`Bearer ${token}`}}), env)).status,404);
 });
 test('mastodon: status, connect allowlist, nao conectado 409', async () => {

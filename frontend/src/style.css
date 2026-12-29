@@ -1821,3 +1821,13 @@ td:first-child {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Botao de documentacao protegida com a mesma cara dos itens de navegacao. */
+button.nav-item {
+  width: 100%;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}

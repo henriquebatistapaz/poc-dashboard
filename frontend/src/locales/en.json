@@ -80,7 +80,8 @@
     "duplicates": "Duplicates avoided",
     "lastCollection": "Last collection this session",
     "noCollection": "No collections this session yet",
-    "footer": "Your content, thoughtfully collected."
+    "footer": "Your content, thoughtfully collected.",
+    "privacy": "Privacy"
   },
   "collection": {
     "eyebrow": "TRY IT YOURSELF",

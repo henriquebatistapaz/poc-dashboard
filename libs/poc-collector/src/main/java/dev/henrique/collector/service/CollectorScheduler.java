@@ -25,14 +25,14 @@ public final class CollectorScheduler implements AutoCloseable {
         executor.scheduleWithFixedDelay(this::tickSafely, 5, 15, TimeUnit.SECONDS);
     }
 
-    public void tickSafely() {
+    private void tickSafely() {
         try {
             tick();
         } catch (RuntimeException ignored) {
         }
     }
 
-    public void tick() {
+    void tick() {
         Instant now = Instant.now();
         store.deleteExpired(now.minusSeconds(retentionDays * 86_400));
         for (ScheduledFeed feed : store.dueFeeds(now)) {

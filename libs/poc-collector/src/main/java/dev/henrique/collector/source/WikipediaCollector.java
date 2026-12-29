@@ -1,9 +1,8 @@
 package dev.henrique.collector.source;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -13,25 +12,21 @@ public final class WikipediaCollector implements FeedCollector {
 
     public WikipediaCollector() { this(ENDPOINT); }
     public WikipediaCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
-    public WikipediaCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
+    WikipediaCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String term = RestJsonSupport.requiredInput(input, 200, "Wikipedia query");
         URI uri = RestJsonSupport.appendQuery(client.baseUri(), Map.of(
-                "action", "query", "list", "search", "srsearch", term, "format", "json"));
-        var root = client.get(uri, Map.of());
-        var results = root.path("query").path("search");
-        if (!results.isArray()) throw new SourceAccessException("REST source returned an unexpected JSON shape.");
-        List<FeedItem> items = new ArrayList<>();
-        for (var result : results) {
-            String id = RestJsonSupport.value(result, "pageid");
-            String title = RestJsonSupport.cleanTitle(RestJsonSupport.value(result, "title"));
-            String language = "pt.wikipedia.org".equalsIgnoreCase(client.baseUri().getHost()) ? "pt" : "en";
-            URI link = id == null ? null : RestJsonSupport.safeUri("https://" + language + ".wikipedia.org/?curid=" + id);
-            var item = RestJsonSupport.item(CollectorSource.WIKIPEDIA, id, title, link,
-                    RestJsonSupport.instant(RestJsonSupport.value(result, "timestamp")));
-            if (item != null) items.add(item);
-        }
-        return List.copyOf(items);
+                "action", "query", "list", "search", "format", "json", "srsearch", term));
+        JsonNode root = client.get(uri, Map.of());
+        JsonNode query = root.get("query");
+        if (query == null || !query.isObject()) throw new SourceAccessException("REST source returned an unexpected JSON shape.");
+        return RestJsonSupport.items(query, "search", CollectorSource.WIKIPEDIA, node -> {
+            String id = RestJsonSupport.value(node, "pageid");
+            String title = RestJsonSupport.cleanTitle(RestJsonSupport.value(node, "title"));
+            URI link = id == null ? null : RestJsonSupport.safeUri("https://en.wikipedia.org/?curid=" + id);
+            return RestJsonSupport.item(CollectorSource.WIKIPEDIA, id, title, link,
+                    RestJsonSupport.instant(RestJsonSupport.value(node, "timestamp")));
+        });
     }
 }

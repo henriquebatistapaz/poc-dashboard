@@ -23,32 +23,85 @@ import java.util.UUID;
 
 public final class CollectorStateStore {
     private final Path file;
+    private final boolean eventsEnabled;
+    private final List<PendingEvent> pending = new ArrayList<>();
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<FeedItem> items = new ArrayList<>();
     private final List<ScheduledFeed> feeds = new ArrayList<>();
-    // Seams para testar fallback de move/permissões sem depender do filesystem.
-    public interface Mover { void move(Path from, Path to, boolean atomic) throws IOException; }
-    public interface PermissionSetter { void set(Path path) throws IOException; }
-    public Mover mover = (from, to, atomic) -> {
-        if (atomic) Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        else Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
-    };
-    public PermissionSetter permissionSetter = path -> Files.setPosixFilePermissions(path,
-            EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+    // Seam de teste para falhas de movimentação atômica/persistência.
+    Mover mover = Files::move;
+
+    @FunctionalInterface
+    interface Mover {
+        Path move(Path source, Path target, StandardCopyOption... options) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface PosixSetter {
+        void set(Path path, Set<PosixFilePermission> permissions) throws IOException;
+    }
 
     public CollectorStateStore(Path file) {
+        this(file, false);
+    }
+
+    public CollectorStateStore(Path file, boolean eventsEnabled) {
         this.file = file.toAbsolutePath().normalize();
+        this.eventsEnabled = eventsEnabled;
         load();
     }
 
     public synchronized void addItems(List<FeedItem> newItems) {
         Set<String> known = new java.util.HashSet<>();
         for (FeedItem item : items) known.add(identity(item));
-        for (FeedItem item : newItems) {
-            if (known.add(identity(item))) items.add(item);
+        List<FeedItem> added = newItems.stream().filter(item -> known.add(identity(item))).toList();
+        List<PendingEvent> events = eventsEnabled ? added.stream().map(this::event).toList() : List.of();
+        items.addAll(added);
+        pending.addAll(events);
+        try {
+            persist();
+        } catch (RuntimeException failure) {
+            items.subList(items.size() - added.size(), items.size()).clear();
+            pending.subList(pending.size() - events.size(), pending.size()).clear();
+            throw failure;
         }
-        persist();
     }
+
+    synchronized List<PendingEvent> pendingEvents() {
+        return pending.stream().limit(50).toList();
+    }
+
+    synchronized void markPublished(PendingEvent event) {
+        int index = pending.indexOf(event);
+        if (index < 0) return;
+        pending.remove(index);
+        try {
+            persist();
+        } catch (RuntimeException failure) {
+            pending.add(index, event);
+            throw failure;
+        }
+    }
+
+    private PendingEvent event(FeedItem item) {
+        String key = item.source().name() + ":" + item.sourceId();
+        ObjectNode envelope = mapper.createObjectNode();
+        envelope.put("eventId", UUID.randomUUID().toString());
+        envelope.put("eventType", "item.collected");
+        envelope.put("schemaVersion", "1");
+        envelope.put("source", "poc-collector");
+        envelope.put("correlationId", key);
+        envelope.put("occurredAt", item.retrievedAt().toString());
+        ObjectNode payload = envelope.putObject("payload");
+        payload.put("source", item.source().name());
+        payload.put("externalId", item.sourceId());
+        payload.put("title", item.title());
+        payload.put("url", item.link().toString());
+        payload.put("collectedAt", item.retrievedAt().toString());
+        return new PendingEvent(key, envelope.toString());
+    }
+
+    record PendingEvent(String key, String envelope) { }
 
     public synchronized List<FeedItem> items(CollectorSource source, int limit) {
         return items.stream()
@@ -116,6 +169,9 @@ public final class CollectorStateStore {
                         published == null || published.isNull() ? null : Instant.parse(published.asText()),
                         Instant.parse(node.path("retrievedAt").asText())));
             }
+            for (JsonNode node : root.path("outbox")) {
+                pending.add(new PendingEvent(node.path("key").asText(), node.path("envelope").asText()));
+            }
             for (JsonNode node : root.path("feeds")) {
                 feeds.add(new ScheduledFeed(
                         node.path("id").asText(), CollectorSource.valueOf(node.path("source").asText()),
@@ -152,6 +208,10 @@ public final class CollectorStateStore {
             node.put("enabled", feed.enabled());
             node.put("lastStatus", feed.lastStatus());
         }
+        ArrayNode outbox = root.putArray("outbox");
+        for (PendingEvent event : pending) {
+            outbox.addObject().put("key", event.key()).put("envelope", event.envelope());
+        }
         Path parent = file.getParent();
         Path temporary = null;
         try {
@@ -160,11 +220,10 @@ public final class CollectorStateStore {
             restrictPermissions(temporary);
             mapper.writeValue(temporary.toFile(), root);
             try {
-                mover.move(temporary, file, true);
+                mover.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
-                mover.move(temporary, file, false);
+                mover.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
             }
-            restrictPermissions(file);
         } catch (IOException e) {
             throw new IllegalStateException("Unable to save collector data.", e);
         } finally {
@@ -174,9 +233,13 @@ public final class CollectorStateStore {
         }
     }
 
-    private void restrictPermissions(Path path) throws IOException {
+    static void restrictPermissions(Path path) throws IOException {
+        restrictPermissions(path, Files::setPosixFilePermissions);
+    }
+
+    static void restrictPermissions(Path path, PosixSetter setter) throws IOException {
         try {
-            permissionSetter.set(path);
+            setter.set(path, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
         } catch (UnsupportedOperationException ignored) {
             path.toFile().setReadable(false, false);
             path.toFile().setWritable(false, false);

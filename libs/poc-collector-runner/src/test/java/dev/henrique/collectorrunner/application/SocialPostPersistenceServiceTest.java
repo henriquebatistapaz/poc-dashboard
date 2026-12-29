@@ -50,6 +50,31 @@ class SocialPostPersistenceServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(post("alpha", "x".repeat(501), "bad"))));
     }
 
+    @Test
+    void rejectsOversizedFieldsUnsafePermalinkAndOversizedBatch() {
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a".repeat(501), "t", null, "https://e.com/1"))));
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a", "t".repeat(10_001), null, "https://e.com/1"))));
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a", "t", null, "javascript:alert(1)"))));
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a", "t", null, "https://user:pass@e.com/1"))));
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a", "t", null, "https://e.com/" + "a".repeat(2_048)))));
+        assertThrows(IllegalArgumentException.class, () -> service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "1", "a", "t", null, "https://e.com/\\u0000"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.acceptNew(Collections.nCopies(1_001, post("alpha", "1", "t"))));
+        // Permalink ausente/em branco e HTTP são aceitos.
+        assertEquals(1, service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "ok-1", null, null, null, null))).size());
+        assertEquals(1, service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "ok-2", "a", "t", null, "  "))).size());
+        assertEquals(1, service.acceptNew(List.of(
+                new NormalizedSocialPost("alpha", "ok-3", "a", "t", null, "http://e.com/3"))).size());
+    }
+
     private NormalizedSocialPost post(String source, String id, String text) {
         Instant publishedAt = text.equals("older") ? Instant.parse("2026-01-01T00:00:00Z")
                 : text.equals("newer") ? Instant.parse("2026-01-02T00:00:00Z")

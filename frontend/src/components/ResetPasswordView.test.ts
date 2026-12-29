@@ -59,8 +59,10 @@ describe('ResetPasswordView', () => {
     window.history.replaceState(null, '', '/definir-senha')
     const noToken = mount(ResetPasswordView, { global: { plugins: [i18n] } })
     await flushPromises()
-    await noToken.get('#reset-password').setValue('Nova-Senha-Forte-1')
-    await noToken.get('#reset-confirmation').setValue('Nova-Senha-Forte-1')
+    // Aviso imediato e acessivel, sem precisar enviar; envio desabilitado.
+    expect(noToken.get('[role="alert"]').text()).toContain('link está incompleto')
+    expect((noToken.get('button[type="submit"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect((noToken.get('#reset-password').element as HTMLInputElement).disabled).toBe(true)
     await noToken.get('form').trigger('submit')
     expect(noToken.get('[role="alert"]').text()).toContain('link está incompleto')
   })

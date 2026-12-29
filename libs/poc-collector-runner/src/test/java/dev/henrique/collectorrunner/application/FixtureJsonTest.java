@@ -26,6 +26,8 @@ class FixtureJsonTest {
         assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(mapper, "not-json"));
         assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(mapper, "null"));
         assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(mapper, "[]"));
+        assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(mapper, null));
+        assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(mapper, "x".repeat(1_000_001)));
     }
 
     @Test

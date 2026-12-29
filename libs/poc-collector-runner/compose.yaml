@@ -2,11 +2,12 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
+      PGDATA: /var/lib/postgresql/data
       POSTGRES_DB: social_adapter
       POSTGRES_USER: social_adapter
       POSTGRES_PASSWORD: ${DB_PASSWORD:-social_adapter_local}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - social_adapter_postgres:/var/lib/postgresql
     healthcheck:

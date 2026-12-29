@@ -1,15 +1,33 @@
 package dev.henrique.collector;
 
 import dev.henrique.collector.feed.FeedItem;
+import dev.henrique.collector.feed.JdkHttpFeedFetcher;
+import dev.henrique.collector.feed.RssFeedParser;
 import dev.henrique.collector.source.*;
 import java.util.List;
 
 public final class CollectorCli {
+    // Seam de teste: permite capturar o código de saída sem encerrar a JVM.
+    static java.util.function.IntConsumer exitHandler = System::exit;
+
     private CollectorCli() { }
 
-    static int run(String[] args, CollectorService service, java.io.PrintStream out, java.io.PrintStream err) {
+    public static void main(String[] args) {
+        exitHandler.accept(runMain(args));
+    }
+
+    static int runMain(String[] args) {
+        var fetcher = new JdkHttpFeedFetcher();
+        var parser = new RssFeedParser();
+        var service = new CollectorService(new SourceRegistry(),
+                new GoogleNewsCollector(fetcher, parser),
+                new WordPressFeedCollector(fetcher, parser));
+        return run(args, service);
+    }
+
+    static int run(String[] args, CollectorService service) {
         if (args.length < 1) {
-            err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews|wikipedia|gitlab|lobsters> [query]");
+            System.err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews> [query]");
             return 2;
         }
         try {
@@ -23,23 +41,19 @@ public final class CollectorCli {
                 case "stack-exchange" -> CollectorSource.STACK_EXCHANGE;
                 case "github" -> CollectorSource.GITHUB;
                 case "tabnews" -> CollectorSource.TABNEWS;
-                case "wikipedia" -> CollectorSource.WIKIPEDIA;
-                case "gitlab" -> CollectorSource.GITLAB;
-                case "lobsters" -> CollectorSource.LOBSTERS;
                 case "issuu" -> CollectorSource.ISSUU;
                 default -> throw new IllegalArgumentException("Unknown or unavailable source.");
             };
             String input = switch (source) {
-                case GOOGLE_NEWS, WORDPRESS, MASTODON, LEMMY, DEV_TO, HACKER_NEWS, STACK_EXCHANGE, GITHUB, TABNEWS,
-                        WIKIPEDIA, GITLAB, LOBSTERS ->
+                case GOOGLE_NEWS, WORDPRESS, MASTODON, LEMMY, DEV_TO, HACKER_NEWS, STACK_EXCHANGE, GITHUB, TABNEWS ->
                         String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
                 default -> "";
             };
             List<FeedItem> items = service.collect(source, input);
-            out.println(FeedItemJson.encode(items));
+            System.out.println(FeedItemJson.encode(items));
             return 0;
         } catch (RuntimeException e) {
-            err.println(e.getMessage());
+            System.err.println(e.getMessage());
             return 1;
         }
     }

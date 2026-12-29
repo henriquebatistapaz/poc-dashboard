@@ -1,6 +1,8 @@
 package dev.henrique.collectorrunner.application;
 
 import dev.henrique.collectorrunner.domain.NormalizedSocialPost;
+import dev.henrique.collectorrunner.events.CollectedEvents;
+import org.springframework.beans.factory.annotation.Autowired;
 import dev.henrique.collectorrunner.persistence.SocialPostEntity;
 import dev.henrique.collectorrunner.persistence.SocialPostRepository;
 import java.util.ArrayList;
@@ -16,10 +18,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class SocialPostPersistenceService {
     private final SocialPostRepository repository;
 
+    @Autowired(required = false)
+    private CollectedEvents events;
+
 
     @Transactional
     public List<NormalizedSocialPost> acceptNew(List<NormalizedSocialPost> posts) {
         if (posts == null) throw new IllegalArgumentException("Posts are required");
+        if (posts.size() > 1_000) throw new IllegalArgumentException("Batch exceeds 1000 posts");
         for (NormalizedSocialPost post : posts) validate(post);
 
         List<NormalizedSocialPost> accepted = new ArrayList<>();
@@ -27,7 +33,9 @@ public class SocialPostPersistenceService {
             String source = post.source().trim();
             String externalId = post.externalId().trim();
             if (!repository.existsBySourceAndExternalId(source, externalId)) {
-                accepted.add(repository.save(new SocialPostEntity(post)).toDomain());
+                var saved = repository.save(new SocialPostEntity(post)).toDomain();
+                if (events != null) events.record(saved);
+                accepted.add(saved);
             }
         }
         return List.copyOf(accepted);
@@ -35,7 +43,7 @@ public class SocialPostPersistenceService {
 
     @Transactional(readOnly = true)
     public List<NormalizedSocialPost> findAll() {
-        return repository.findAllByOrderByPublishedAtDesc().stream()
+        return repository.findAllByOrderByPublishedAtDesc(PageRequest.of(0, 1_000)).stream()
                 .map(SocialPostEntity::toDomain).toList();
     }
 
@@ -54,7 +62,7 @@ public class SocialPostPersistenceService {
         if (normalizedQuery != null && normalizedQuery.length() > 200) {
             throw new IllegalArgumentException("Query filter exceeds 200 characters");
         }
-        var result = repository.search(normalizedSource, normalizedQuery, from, to,
+        var result = repository.search(normalizedSource, escapeLike(normalizedQuery), from, to,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.desc("createdAt"))));
         return new PostSearchPage(result.getContent().stream().map(SocialPostEntity::toDomain).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
@@ -72,6 +80,13 @@ public class SocialPostPersistenceService {
     public long deleteCreatedBefore(Instant cutoff) {
         if (cutoff == null) throw new IllegalArgumentException("Cutoff is required");
         return repository.deleteByCreatedAtBefore(cutoff);
+    }
+
+    // LIKE parametrizado já evita SQL injection; escapar os curingas evita que
+    // %/_ do usuário virem padrão de busca (escape padrão \ do Postgres/H2).
+    private String escapeLike(String value) {
+        if (value == null) return null;
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private String blankToNull(String value) {
@@ -92,6 +107,30 @@ public class SocialPostPersistenceService {
         }
         if (post.externalId().trim().length() > 500) {
             throw new IllegalArgumentException("Post externalId exceeds 500 characters");
+        }
+        if (post.author() != null && post.author().length() > 500) {
+            throw new IllegalArgumentException("Post author exceeds 500 characters");
+        }
+        if (post.text() != null && post.text().length() > 10_000) {
+            throw new IllegalArgumentException("Post text exceeds 10000 characters");
+        }
+        if (post.permalink() != null && !post.permalink().isBlank()) {
+            validatePermalink(post.permalink().trim());
+        }
+    }
+
+    // Permalink é exibido como link por quem consome: só HTTP(S) absoluto,
+    // sem credenciais embutidas (nada de javascript:/data:).
+    private void validatePermalink(String permalink) {
+        final java.net.URI uri;
+        try {
+            uri = java.net.URI.create(permalink);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Post permalink is invalid");
+        }
+        if (permalink.length() > 2_048 || uri.getHost() == null || uri.getUserInfo() != null
+                || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+            throw new IllegalArgumentException("Post permalink must be an absolute HTTP(S) URL");
         }
     }
 }
