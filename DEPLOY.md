@@ -115,3 +115,30 @@ mudança (não editados nesta doc):
 - `railway.toml` e `frontend/railway.toml`
 - `scripts/railway-deploy.sh`, `scripts/railway-deploy-develop.sh` e
   `scripts/railway-deploy-production.sh`
+
+## Atualização 2026-12-29 — publicado na Cloudflare (Free), Java preservado
+
+Decisão do Henrique: publicar tudo na Cloudflare editando o que fosse preciso,
+sem perder o código Java e mantendo os dois lados atualizados (ver
+`PARIDADE.md` e `AGENTS.md`). O caminho Java/Spring + Postgres acima segue
+válido e intacto; ao lado dele entrou o caminho Cloudflare:
+
+| Peça | Onde roda |
+|---|---|
+| Front Vue | assets do Worker `poc-dashboard` (mesma origem) |
+| API | Worker `cloudflare/src/worker.mjs` (espelho do contrato `/v1/*` do Java) |
+| Banco | D1 `poc-dashboard`, migração `cloudflare/migrations/0001_init.sql` |
+| Domínio | https://poc-dashboard.h7.app.br/ |
+| Cron | `*/5 * * * *` (agendamentos de coleta) |
+
+Segredos do Worker (valores só como secrets da Cloudflare, nunca no repo):
+`JWT_SECRET`, `API_KEY`, `SCHEDULE_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`.
+Variáveis públicas: `EVENTS_ENABLED=false`,
+`MASTODON_ALLOWED_INSTANCES`, `MASTODON_RETURN_URL`.
+
+Rodar local: `cd frontend && npm run build`, depois
+`cd ../cloudflare && npm run dev` (SQLite local via `node:sqlite`, admin de
+desenvolvimento por variáveis de ambiente). Testes: `npm test` em
+`cloudflare/` e em `frontend/`; E2E local em `cloudflare/scripts/e2e-local.mjs`.
+
+Economia de cota Free: ver seção própria em `PARIDADE.md`.
