@@ -14,8 +14,8 @@ binding = "DB"
 database_name = "poc-dashboard"
 database_id = "PREENCHER_NO_DEPLOY"
 
-[triggers]
-crons = ["*/5 * * * *"]
+# Cron: conta Free ja usa os 5 triggers; agendados rodam via dispatcher
+# oportunista no GET /v1/collections. Se liberar slot: crons = ["*/5 * * * *"]
 
 [vars]
 EVENTS_ENABLED = "false"
