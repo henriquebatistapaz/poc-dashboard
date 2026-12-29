@@ -32,6 +32,8 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/v1/auth/password-reset/request", "/v1/auth/password-reset/confirm").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/v1/admin/password-reset-link").hasAuthority("SCOPE_admin:users")
                         .requestMatchers("/v1/admin/users/**").hasAuthority("SCOPE_admin:users")
                         .requestMatchers(HttpMethod.POST, "/v1/collections", "/v1/collections/schedules").hasAuthority("SCOPE_collections:write")
                         .requestMatchers(HttpMethod.GET, "/v1/collections", "/v1/collections/**").hasAuthority("SCOPE_collections:write")

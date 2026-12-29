@@ -142,3 +142,19 @@ desenvolvimento por variáveis de ambiente). Testes: `npm test` em
 `cloudflare/` e em `frontend/`; E2E local em `cloudflare/scripts/e2e-local.mjs`.
 
 Economia de cota Free: ver seção própria em `PARIDADE.md`.
+
+## Primeiro acesso / redefinição de senha (2026-12-29)
+
+Mesmo contrato nos dois lados (ver `PARIDADE.md`): pedido público
+`POST /v1/auth/password-reset/request` responde sempre genérico (202, sem
+revelar se a conta existe, rate limit silencioso 3/h por e-mail e 10/h por IP)
+e nunca devolve o token. O link de primeiro acesso é gerado pelo endpoint
+interno autenticado `POST /v1/admin/password-reset-link` (admin) e entregue
+fora da API, só no e-mail do dono da conta. Token aleatório de 32 bytes, só o
+hash SHA-256 gravado (D1 `0002_password_reset.sql` / Flyway V8), validade de
+30 minutos, uso único, pedido novo invalida os anteriores. O link usa
+fragmento (`/definir-senha#token=...`) p/ o token nunca chegar ao servidor,
+log ou referrer; a tela limpa o token da barra de endereço ao carregar.
+Definir a senha troca o hash, incrementa `token_version` (JWTs antigos deixam
+de valer nos dois lados) e registra auditoria sem segredo (`auth_audit`).
+Política de senha: 12–72 bytes misturando pelo menos dois tipos de caractere.

@@ -9,6 +9,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
+import dev.henrique.dashboard.repository.UserAccountRepository;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 
 @Configuration
 public class JwtConfiguration {
@@ -31,9 +36,22 @@ public class JwtConfiguration {
     JwtEncoder jwtEncoder(SecretKey key) { return new NimbusJwtEncoder(new ImmutableSecret<>(key)); }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey key) {
+    JwtDecoder jwtDecoder(SecretKey key, UserAccountRepository users) {
         var decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(ISSUER));
+        // Troca de senha incrementa token_version: JWT emitido antes (claim tv
+        // menor) deixa de valer. Espelho do auth() do Worker (ver PARIDADE.md).
+        OAuth2TokenValidator<Jwt> tokenVersion = jwt -> {
+            var user = users.findByEmailIgnoreCase(jwt.getSubject() == null ? "" : jwt.getSubject());
+            if (user.isEmpty()) return OAuth2TokenValidatorResult.success();
+            Object tv = jwt.getClaim("tv");
+            long claimed = tv instanceof Number number ? number.longValue() : 0L;
+            return user.get().isEnabled() && claimed == user.get().getTokenVersion()
+                    ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(
+                            new OAuth2Error("invalid_token", "Token superseded by password change", null));
+        };
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(ISSUER), tokenVersion));
         return decoder;
     }
 }

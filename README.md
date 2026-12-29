@@ -114,3 +114,12 @@ Além do backend Java/Spring acima (preservado), o mesmo contrato `/v1/*` roda
 na Cloudflare Free em `cloudflare/` (Worker + D1 + front como assets), em
 https://poc-dashboard.h7.app.br/. Paridade obrigatória entre os dois lados:
 ver `PARIDADE.md`. Local: build do front e `npm run dev` em `cloudflare/`.
+
+## Primeiro acesso / redefinição de senha
+
+`POST /v1/auth/password-reset/request` (resposta sempre genérica, sem revelar
+se a conta existe), `POST /v1/auth/password-reset/confirm` (token de uso
+único, 30 min, só o hash gravado) e `POST /v1/admin/password-reset-link`
+(admin autenticado gera o link p/ entrega no e-mail do dono). Tela em
+`/definir-senha#token=...`. Mesmo contrato no Java e no Worker — ver
+`PARIDADE.md` e `DEPLOY.md`.

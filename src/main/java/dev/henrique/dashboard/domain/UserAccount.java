@@ -33,6 +33,9 @@ public class UserAccount {
     private boolean enabled;
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+    /** Incrementa a cada troca de senha; JWT antigo (claim tv) deixa de valer. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
 
     public UserAccount(String email, String passwordHash, UserRole role) {
         this.email = email;
@@ -43,4 +46,9 @@ public class UserAccount {
     }
 
     public void deactivate() { this.enabled = false; }
+
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
+        this.tokenVersion++;
+    }
 }

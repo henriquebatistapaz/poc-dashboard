@@ -17,13 +17,14 @@ do Java/Spring + `libs/` + Postgres, que seguem intactos no repo e no histórico
 | Java | Worker (`cloudflare/src/worker.mjs`) | Estado |
 |---|---|---|
 | `api/AuthController` + `security/*` (JWT HS256 900s, scopes, X-API-Key) | login/JWT/scopes/API key + lockout 5 falhas/15min | espelhado (+lockout) |
+| Primeiro acesso/redefinição (`PasswordResetService`, Flyway V8): `POST /v1/auth/password-reset/request` genérico c/ rate limit, `POST /v1/auth/password-reset/confirm`, `POST /v1/admin/password-reset-link` (admin), token só hash SHA-256, 30 min, uso único, invalida anteriores, `token_version` derruba JWT antigo, auditoria sem segredo | idem (`handlePasswordReset`, D1 `0002_password_reset.sql`) | espelhado |
 | Senha BCrypt | PBKDF2-SHA256 100k via WebCrypto | divergência declarada: CPU do Free (10ms) não comporta BCrypt/600k |
 | `api/ItemController` (lista/filtro/página/detalhe/delete+auditoria) | idem + ETag/304 | espelhado |
 | `api/CollectionController` (coleta async, histórico, agendamento) | idem, async via `waitUntil`, agendamento via dispatcher oportunista (cron sem slot no Free) | espelhado |
 | `api/UserAdminController` | idem | espelhado |
 | `api/MastodonIntegrationController` + `libs/poc-collector-oauth` | connect/callback/connection/search/post, AES-GCM | espelhado |
 | `libs/poc-collector` + `poc-rss-collector` + `poc-collector-runner` (15 fontes + ISSUU off) | `collect()` com as mesmas fontes/URLs/limites | espelhado |
-| Migrations Flyway V1–V7 (Postgres) | `cloudflare/migrations/0001_init.sql` (D1) + `login_attempt` | espelhado |
+| Migrations Flyway V1–V8 (Postgres) | `cloudflare/migrations/0001_init.sql` + `0002_password_reset.sql` (D1) | espelhado |
 | Outbox + publisher Kafka (`DASHBOARD_EVENTS_ENABLED`) | outbox gravada igual; sem publisher Kafka no Free | divergência declarada: Kafka não roda em Worker Free; desligado por padrão nos dois |
 | Swagger springdoc público | `/v3/api-docs` + `/swagger-ui.html` próprios, sem CDN | espelhado (UI simplificada) |
 | SSRF: resolve DNS e bloqueia IP privado | bloqueia literal privado/loopback/metadata, credenciais, redirect revalidado | divergência declarada: Worker não resolve DNS p/ checar IP; literal IPv6 recusado |
