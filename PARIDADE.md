@@ -47,3 +47,26 @@ do Java/Spring + `libs/` + Postgres, que seguem intactos no repo e no histórico
 - Estimativa honesta por uso (sem medição inventada): abrir painel logado
   ≈ 3–6 requests de API (login, itens, histórico) + estáticos em cache;
   coletar ≈ 2 + polls até concluir (tipicamente 1–4); listar/filtrar = 1.
+
+## Seguranca 2026-12-29 (frente D, pacote completo)
+
+| Item | Java | Worker | Estado |
+|---|---|---|---|
+| JWT usuario removido/desativado; scope do papel atual no banco | validator rejeita inexistente; converter le papel do banco | `auth()` idem | espelhado |
+| Desativar usuario derruba JWT | `deactivate()` tokenVersion++ | `token_version+1` | espelhado |
+| Criar usuario senha forte | `PasswordResetService.isStrongPassword` | `isStrongPassword` | espelhado |
+| Teto de corpo 16KB | filtro Content-Length 413 | streaming + Content-Length 413 | espelhado (chunked so Worker) |
+| Coleta https-only, porta padrao, sem downgrade, content-type de feed | libs sincronizadas (frente C) + rss-validator https-only no Dashboard | https-only + porta 443 + redirect revalidado + content-type | espelhado |
+| Fetch com teto em streaming | libs (bounded) | `fetchBounded` streaming com corte | espelhado |
+| LIKE escapado, from/to validados | criteria `like ... escape` + `Instant` tipado | `ESCAPE '\'` + validacao ISO 400 | espelhado |
+| Swagger/OpenAPI protegido | login/API key leitura | idem; front busca com token e abre blob | espelhado |
+| Health `/v1/health` | `HealthController` SELECT 1 | idem D1 | espelhado |
+| Headers de seguranca completos | Spring headers + nginx | SEC_HEADERS + `_headers` nos static assets | espelhado |
+| Mastodon PKCE S256 + escopo minimo | lib oauth (PKCE; escopo inclui write:favourites porque a lib expoe favourite/delete) + verifier cifrado (V9) | PKCE S256, verifier cifrado (D1 0003), escopo `read:search write:statuses` (front nao tem favourite) | divergencia de escopo declarada |
+| Erro monitorado | log JSON health; excecoes do Spring | log JSON `internal-error` sem query/segredo + `/v1/health` (Workers Logs, Free) | declarado |
+| Analytics | nao se aplica: ferramenta interna, sem terceiro, sem cookie; so logs/health | idem | nao se aplica |
+| Backup banco | Postgres: fora do caminho Cloudflare | D1 automatico oportunista 1x/dia cifrado AES-GCM sem segredo, retencao 7d/4sem/6mes, alerta log sem spam, restauracao provada em teste; fora da Cloudflare pronto (`backup-d1.mjs`+age+rclone B2/Hetzner) esperando chave age dele | provado local; offsite esperando chave |
+| PWA/LGPD | front compartilhado (Java nao tem tela propria): SW so estatico, nunca /v1//v3; `/privacidade.html` | idem (mesmo front) | front compartilhado |
+| /definir-senha sem token | front compartilhado: aviso role=alert imediato pt-BR/en/es, envio desabilitado | idem | front compartilhado |
+| robots | robots.txt proprio Disallow:/ + X-Robots-Tag/meta noindex; o Managed Robots da zona h7.app.br prepende Allow:/ (Bot Preference Sync, zona inteira) — nao desligar sem coordenar impacto nos outros sites | idem | pendente coordenador/zona |
+| libs/ sincronizadas | frente C mergeada (collector/rss/runner/oauth) copiada reconciliada; contagem .java 215 -> 223 (+1 HealthController, +7 sync de biblioteca) | n/a | declarado; mvn verify pendente no Mac (VM sem Java) |

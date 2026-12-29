@@ -4,14 +4,20 @@ import dev.henrique.rsscollector.domain.FeedItem;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** In-memory feed registry and manual refresh service for the initial API slice. */
 @Service
@@ -23,31 +29,48 @@ public class FeedRegistryService {
     private final FeedDocumentFetcher fetcher;
     private final RssFeedValidator validator;
     private final RssFeedParser parser;
+    private final Optional<RssEventOutbox> events;
     private final Map<UUID, FeedState> feeds = new ConcurrentHashMap<>();
     private final Map<String, UUID> feedIdsByUrl = new ConcurrentHashMap<>();
 
     public FeedRegistryService(RssFeedLinkValidator linkValidator, FeedDocumentFetcher fetcher,
                                RssFeedValidator validator, RssFeedParser parser) {
+        this(linkValidator, fetcher, validator, parser, Optional.empty());
+    }
+
+    @Autowired
+    FeedRegistryService(RssFeedLinkValidator linkValidator, FeedDocumentFetcher fetcher,
+                        RssFeedValidator validator, RssFeedParser parser, Optional<RssEventOutbox> events) {
+        this.events = events;
         this.linkValidator = linkValidator;
         this.fetcher = fetcher;
         this.validator = validator;
         this.parser = parser;
     }
 
-    public synchronized FeedSummary register(String feedUrl) throws IOException, InterruptedException {
+    public FeedSummary register(String feedUrl) throws IOException, InterruptedException {
         URI normalizedUrl = normalizeFeedUrl(feedUrl);
         String urlKey = normalizedUrl.toString();
-        UUID existingId = feedIdsByUrl.get(urlKey);
-        if (existingId != null) return summary(feeds.get(existingId));
-        if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
+        synchronized (this) {
+            UUID existingId = feedIdsByUrl.get(urlKey);
+            if (existingId != null) return summary(feeds.get(existingId));
+            if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
+        }
+
         List<FeedItem> initialItems = fetchItems(urlKey);
-        Instant now = Instant.now();
-        FeedState state = new FeedState(UUID.randomUUID(), normalizedUrl, now);
-        initialItems.forEach(state::upsert);
-        state.lastRefreshedAt = now;
-        feeds.put(state.id, state);
-        feedIdsByUrl.put(urlKey, state.id);
-        return summary(state);
+        synchronized (this) {
+            UUID existingId = feedIdsByUrl.get(urlKey);
+            if (existingId != null) return summary(feeds.get(existingId));
+            if (feeds.size() >= MAX_FEEDS) throw new IllegalStateException("Feed registry is full");
+            Instant now = Instant.now();
+            if (events.isPresent()) events.get().record(initialItems, now);
+            FeedState state = new FeedState(UUID.randomUUID(), normalizedUrl, now);
+            initialItems.forEach(state::upsert);
+            state.lastRefreshedAt = now;
+            feeds.put(state.id, state);
+            feedIdsByUrl.put(urlKey, state.id);
+            return summary(state);
+        }
     }
 
     public List<FeedSummary> listFeeds() {
@@ -60,12 +83,14 @@ public class FeedRegistryService {
         if (state == null) throw new IllegalArgumentException("Feed was not found");
         synchronized (state) {
             List<FeedItem> fetchedItems = fetchItems(state.url.toString());
+            Instant now = Instant.now();
+            if (events.isPresent()) events.get().record(fetchedItems, now);
             int added = 0;
             for (FeedItem item : fetchedItems) {
                 if (!state.items.containsKey(identity(item))) added++;
                 state.upsert(item);
             }
-            state.lastRefreshedAt = Instant.now();
+            state.lastRefreshedAt = now;
             return new RefreshResult(state.id, fetchedItems.size(), added, state.items.size(), state.lastRefreshedAt);
         }
     }
@@ -95,27 +120,39 @@ public class FeedRegistryService {
         if (!linkValidator.isValidFeedUrl(feedUrl)) {
             throw new IllegalArgumentException("feedUrl must be an absolute public HTTP(S) URL");
         }
-        {
-            URI source = URI.create(feedUrl.trim());
-            String scheme = source.getScheme().toLowerCase(Locale.ROOT);
-            String host = source.getHost().toLowerCase(Locale.ROOT);
-            int port = source.getPort();
-            if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
-            return URI.create(scheme + "://" + host + (port < 0 ? "" : ":" + port)
-                    + source.getRawPath()
-                    + (source.getRawQuery() == null ? "" : "?" + source.getRawQuery())).normalize();
-        }
+        URI source = URI.create(feedUrl.trim());
+        String scheme = source.getScheme().toLowerCase(Locale.ROOT);
+        String host = source.getHost().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
+        int port = source.getPort();
+        if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
+        String authority = host.contains(":") ? "[" + host + "]" : host;
+        return URI.create(scheme + "://" + authority + (port < 0 ? "" : ":" + port)
+                + source.getRawPath()
+                + (source.getRawQuery() == null ? "" : "?" + source.getRawQuery())).normalize();
     }
 
     private static FeedSummary summary(FeedState state) {
+        if (state == null) throw new IllegalStateException("Feed registry entry is unavailable");
         synchronized (state) {
             return new FeedSummary(state.id, state.url, state.createdAt, state.lastRefreshedAt, state.items.size());
         }
     }
 
     private static ItemIdentity identity(FeedItem item) {
-        String id = item.id().trim();
+        String id = item.id() == null || item.id().isBlank() ? item.link().toString() : item.id().trim();
         return new ItemIdentity(item.sourceFeed(), id);
+    }
+
+    static String eventKey(FeedItem item) {
+        var identity = identity(item);
+        String value = identity.sourceFeed().length() + ":" + identity.sourceFeed() + identity.itemId();
+        try {
+            var digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("SHA-256 unavailable", failure);
+        }
     }
 
     public record FeedSummary(UUID id, URI feedUrl, Instant createdAt, Instant lastRefreshedAt, int itemCount) {}

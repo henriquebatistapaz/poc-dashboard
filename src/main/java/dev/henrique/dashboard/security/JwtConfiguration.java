@@ -42,7 +42,9 @@ public class JwtConfiguration {
         // menor) deixa de valer. Espelho do auth() do Worker (ver PARIDADE.md).
         OAuth2TokenValidator<Jwt> tokenVersion = jwt -> {
             var user = users.findByEmailIgnoreCase(jwt.getSubject() == null ? "" : jwt.getSubject());
-            if (user.isEmpty()) return OAuth2TokenValidatorResult.success();
+            // Usuario removido/desativado: JWT nao vale ate expirar (espelho do Worker).
+            if (user.isEmpty()) return OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "User no longer exists", null));
             Object tv = jwt.getClaim("tv");
             long claimed = tv instanceof Number number ? number.longValue() : 0L;
             return user.get().isEnabled() && claimed == user.get().getTokenVersion()

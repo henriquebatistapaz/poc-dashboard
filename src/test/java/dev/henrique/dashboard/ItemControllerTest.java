@@ -35,7 +35,8 @@ class ItemControllerTest {
 
     @Test
     void documentsApiKeyInOpenApi() throws Exception {
-        mvc.perform(get("/v3/api-docs"))
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized()); // swagger protegido
+        mvc.perform(authorized("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.apiKey.name").value("X-API-Key"));
     }

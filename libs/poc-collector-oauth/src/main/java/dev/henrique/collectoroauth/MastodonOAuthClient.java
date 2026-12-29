@@ -22,7 +22,8 @@ import java.util.Map;
  * Redirects não são seguidos e segredos nunca entram em mensagens de erro.
  */
 public final class MastodonOAuthClient {
-    static final String SCOPE = "read write follow push";
+    // Menor privilégio: só o que busca/publicação/favorito/exclusão usam.
+    static final String SCOPE = "read:search write:statuses write:favourites";
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
@@ -40,7 +41,7 @@ public final class MastodonOAuthClient {
         this(MastodonConfig.originOf(instance), defaultClient());
     }
 
-    public MastodonOAuthClient(String origin, HttpClient http) {
+    MastodonOAuthClient(String origin, HttpClient http) {
         this.origin = origin;
         this.http = http;
     }
@@ -69,20 +70,41 @@ public final class MastodonOAuthClient {
         return new OAuthApp(clientId, clientSecret, redirectUri);
     }
 
-    /** URL para o usuário autorizar o app. O state é aleatório e deve ser conferido no retorno. */
+    /**
+     * URL para o usuário autorizar o app, com state aleatório e PKCE S256
+     * (Mastodon 4.3+). O codeVerifier fica só no servidor e vai na troca do código.
+     */
     public AuthorizationRequest authorizationRequest(OAuthApp app) {
         String state = randomState();
+        String codeVerifier = randomState();
         String url = origin + "/oauth/authorize"
                 + "?client_id=" + enc(app.clientId())
                 + "&redirect_uri=" + enc(app.redirectUri())
                 + "&response_type=code"
                 + "&scope=" + enc(SCOPE)
-                + "&state=" + enc(state);
-        return new AuthorizationRequest(URI.create(url), state);
+                + "&state=" + enc(state)
+                + "&code_challenge=" + enc(codeChallenge(codeVerifier))
+                + "&code_challenge_method=S256";
+        return new AuthorizationRequest(URI.create(url), state, codeVerifier);
+    }
+
+    static String codeChallenge(String codeVerifier) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new MastodonException("SHA-256 indisponível para PKCE.");
+        }
     }
 
     /** Troca o código de autorização pelo access token do usuário. */
     public String exchangeCode(OAuthApp app, String code) {
+        return exchangeCode(app, code, null);
+    }
+
+    /** Troca o código com o code_verifier do PKCE usado na autorização. */
+    public String exchangeCode(OAuthApp app, String code, String codeVerifier) {
         requireText(code, "Código de autorização");
         Map<String, String> form = new LinkedHashMap<>();
         form.put("grant_type", "authorization_code");
@@ -90,6 +112,9 @@ public final class MastodonOAuthClient {
         form.put("client_secret", app.clientSecret());
         form.put("redirect_uri", app.redirectUri());
         form.put("code", code);
+        if (codeVerifier != null && !codeVerifier.isBlank()) {
+            form.put("code_verifier", codeVerifier);
+        }
         form.put("scope", SCOPE);
         JsonNode json = postForm("/oauth/token", form);
         String token = json.path("access_token").asText("");
@@ -108,14 +133,17 @@ public final class MastodonOAuthClient {
         HttpRequest request = HttpRequest.newBuilder(URI.create(origin + path))
                 .timeout(TIMEOUT)
                 .header("Accept", "application/json")
+                .header("User-Agent", "poc-collector-oauth/1.0")
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
                 .build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            InputStream in = response.body();
-            try {
+            try (InputStream in = response.body()) {
                 int status = response.statusCode();
+                if (status == 429) {
+                    throw new MastodonException("A instância Mastodon limitou as requisições (HTTP 429).");
+                }
                 if (status < 200 || status >= 300) {
                     throw new MastodonException("Falha OAuth na instância Mastodon (HTTP " + status + ").");
                 }
@@ -124,8 +152,6 @@ public final class MastodonOAuthClient {
                     throw new MastodonException("Resposta OAuth malformada.");
                 }
                 return json;
-            } finally {
-                in.close();
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -142,7 +168,13 @@ public final class MastodonOAuthClient {
     }
 
     private static void requireRedirect(String redirectUri) {
+        if (redirectUri == null || redirectUri.length() > 2_048) {
+            throw new IllegalArgumentException("redirect_uri precisa ser HTTPS ou loopback.");
+        }
         URI uri = URI.create(redirectUri);
+        if (uri.getUserInfo() != null || uri.getFragment() != null) {
+            throw new IllegalArgumentException("redirect_uri precisa ser HTTPS ou loopback.");
+        }
         boolean https = "https".equalsIgnoreCase(uri.getScheme());
         boolean loopback = "http".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
                 && (uri.getHost().equals("127.0.0.1") || uri.getHost().equalsIgnoreCase("localhost"));
@@ -174,6 +206,9 @@ public final class MastodonOAuthClient {
         }
     }
 
-    public record AuthorizationRequest(URI url, String state) {
+    public record AuthorizationRequest(URI url, String state, String codeVerifier) {
+        @Override public String toString() {
+            return "AuthorizationRequest[url=" + url + ", state=***, codeVerifier=***]";
+        }
     }
 }

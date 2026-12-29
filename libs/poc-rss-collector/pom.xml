@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.2</version>
+        <version>4.1.4</version>
         <relativePath/>
     </parent>
 
@@ -18,12 +18,20 @@
     <description>Private mini project specification for collecting links from RSS and Atom feeds</description>
 
     <properties><mockito.version>5.24.0</mockito.version><byte-buddy.version>1.18.17</byte-buddy.version>
+        <lombok.version>1.18.48</lombok.version>
         <java.version>27</java.version>
-
+    
     <springdoc-openapi-starter-webmvc-ui.version>3.2.0</springdoc-openapi-starter-webmvc-ui.version>
+        <!-- CVE-2026-142546/142547/150521: Boot 4.1.4 ainda gerencia Jackson vulnerável. -->
+        <jackson-bom.version>3.1.10</jackson-bom.version>
+        <jackson-2-bom.version>2.21.10</jackson-2-bom.version>
+        <!-- CVE-2026-35554 e seguintes: kafka-clients fora da linha 4.1. -->
+        <kafka.version>4.4.0</kafka.version>
   </properties>
 
     <dependencies>
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-kafka</artifactId></dependency>
+        <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.54.1.0</version></dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
@@ -47,6 +55,13 @@
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <scope>provided</scope>
+            <optional>true</optional>
+        </dependency>
     </dependencies>
 
     <build>
@@ -59,17 +74,41 @@
                     <classifier>exec</classifier>
                 </configuration>
             </plugin>
-        <plugin><groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.16</version>
-<configuration><excludes><exclude>dev/henrique/rsscollector/RssLinkCollectorApplication.class</exclude></excludes></configuration>
-<executions>
-<execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
-<execution><id>report</id><phase>test</phase><goals><goal>report</goal></goals></execution>
-<execution><id>check-100</id><phase>test</phase><goals><goal>check</goal></goals>
-<configuration><rules><rule><element>BUNDLE</element><limits>
-<limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
-<limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
-</limits></rule></rules></configuration></execution>
-</executions></plugin>
-</plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.16</version>
+                <configuration>
+                    <excludes>
+                        <!-- Entrypoint glue: só delega para SpringApplication.run -->
+                        <exclude>dev/henrique/rsscollector/RssLinkCollectorApplication.class</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
+                    <execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
+                    <execution>
+                        <id>check</id><phase>verify</phase><goals><goal>check</goal></goals>
+                        <configuration><rules><rule><element>BUNDLE</element><limits>
+                            <limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
+                            <limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>1.00</minimum></limit>
+                        </limits></rule></rules></configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>

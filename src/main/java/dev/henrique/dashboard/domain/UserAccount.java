@@ -45,7 +45,7 @@ public class UserAccount {
         this.createdAt = Instant.now();
     }
 
-    public void deactivate() { this.enabled = false; }
+    public void deactivate() { this.enabled = false; this.tokenVersion++; }
 
     public void changePassword(String newPasswordHash) {
         this.passwordHash = newPasswordHash;

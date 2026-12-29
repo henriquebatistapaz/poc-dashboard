@@ -107,6 +107,7 @@ final class RestJsonSupport {
         if (array == null || !array.isArray()) throw new SourceAccessException("REST source returned an unexpected JSON shape.");
         List<FeedItem> items = new ArrayList<>();
         for (JsonNode node : array) {
+            if (items.size() >= 1_000) break;
             FeedItem item = mapper.map(node);
             if (item != null) items.add(item);
         }

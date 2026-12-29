@@ -28,7 +28,7 @@ class OpenApiContractTest {
     @Test
     @DisplayName("AC-02: OpenAPI specification /v3/api-docs is valid and documents all endpoints")
     void openApiDocumentsAllRequiredEndpoints() throws Exception {
-        MvcResult result = mvc.perform(get("/v3/api-docs"))
+        MvcResult result = mvc.perform(get("/v3/api-docs").header("X-API-Key", "contract-test-key"))
                 .andExpect(status().isOk())
                 .andReturn();
 

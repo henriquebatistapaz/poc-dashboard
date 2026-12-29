@@ -13,6 +13,11 @@ const SEC_HEADERS = {
   'X-Robots-Tag':'noindex, nofollow'
 };
 const enc = new TextEncoder(), dec = new TextDecoder();
+// Erros monitorados (Free): log JSON no Workers Logs, so evento/status/path sem
+// query string, sem segredo, sem corpo. Health em /v1/health p/ checagem externa.
+export function logEvent(event, status, path){
+  console.error(JSON.stringify({level:'error', event, status, path:String(path||'').split('?')[0].slice(0,200), ts:nowIso()}));
+}
 export const nowIso = () => new Date().toISOString();
 const clampPage = v => Math.max(0, parseInt(v ?? '0', 10) || 0);
 const clampSize = v => Math.min(100, Math.max(1, parseInt(v ?? '20', 10) || 20));
@@ -90,10 +95,13 @@ async function auth(request, env, scope){
     const payload = await verifyJwt(env.JWT_SECRET, header.slice(7));
     if(payload){
       // Redefinir a senha incrementa token_version e invalida JWTs antigos.
-      const user = await db(env).prepare('SELECT enabled, token_version FROM user_account WHERE email=?').bind(payload.sub).first();
-      if(user && (!user.enabled || (user.token_version||0)!==(payload.tv||0))) return {error:401};
-      if(scope && !(payload.scope||'').split(' ').includes(scope)) return {error:403};
-      return {email:payload.sub, scopes:(payload.scope||'').split(' ')};
+      // Usuario removido/desativado nao vale ate expirar; scope vem do papel
+      // ATUAL no banco, nunca do claim (rebaixar papel vale na hora).
+      const user = await db(env).prepare('SELECT email, role, enabled, token_version FROM user_account WHERE email=? COLLATE NOCASE').bind(payload.sub).first();
+      if(!user || !user.enabled || (user.token_version||0)!==(payload.tv||0)) return {error:401};
+      const scopes = (SCOPES[user.role]||'').split(' ').filter(Boolean);
+      if(scope && !scopes.includes(scope)) return {error:403};
+      return {email:user.email, scopes};
     }
     return {error:401};
   }
@@ -104,9 +112,24 @@ async function auth(request, env, scope){
   }
   return {error:401};
 }
+export const MAX_BODY_BYTES = 16384;
+async function readBoundedBody(request, maxBytes){
+  const declared = Number(request.headers.get('content-length'));
+  if(Number.isFinite(declared) && declared > maxBytes) return null;
+  if(!request.body) return new Uint8Array();
+  const reader = request.body.getReader(), chunks=[]; let total=0;
+  for(;;){ const {done, value} = await reader.read(); if(done) break;
+    total += value.byteLength;
+    if(total > maxBytes){ await reader.cancel().catch(()=>{}); return null; }
+    chunks.push(value); }
+  const out = new Uint8Array(total); let off=0;
+  for(const c of chunks){ out.set(c, off); off+=c.byteLength; }
+  return out;
+}
 async function readJson(request){
-  const text = await request.text();
-  if(text.length > 16384) return {error:413};
+  const bytes = await readBoundedBody(request, MAX_BODY_BYTES);
+  if(bytes===null) return {error:413};
+  const text = dec.decode(bytes);
   if(!text) return {body:{}};
   try{ const body=JSON.parse(text); return {body:(body&&typeof body==='object')?body:{}}; }catch{ return {error:400}; }
 }
@@ -123,9 +146,11 @@ async function runOut(env, r){
 // ---- Coleta: guardas SSRF + fontes (espelho de libs/poc-collector*) ----
 // Divergencia declarada: Worker nao resolve DNS p/ checar IP privado como o Java;
 // bloqueamos literal privado/loopback/metadata, credenciais e redirects revalidados.
-export function isPublicHttpUrl(raw){
+// Coleta so HTTPS publico (paridade: PublicHttpsFeedUrlPolicy e
+// RssFeedLinkValidator no Java). http:, credencial e porta customizada fora.
+export function isPublicHttpsUrl(raw){
   let u; try{ u = new URL(raw); }catch{ return false; }
-  if(!['http:','https:'].includes(u.protocol) || u.username || u.password) return false;
+  if(u.protocol!=='https:' || u.username || u.password || (u.port && u.port!=='443')) return false;
   const h = u.hostname.toLowerCase();
   if(h==='localhost' || h.endsWith('.local') || h.endsWith('.internal') || h==='metadata.google.internal') return false;
   if(/^\d+\.\d+\.\d+\.\d+$/.test(h)){
@@ -135,10 +160,10 @@ export function isPublicHttpUrl(raw){
   if(h.includes(':')) return false; // literal IPv6: recusado (Java aceita publico; declarado)
   return true;
 }
-async function fetchBounded(url, {maxBytes=1048576, timeoutMs=10000, headers={}, redirects=3, fetchImpl=fetch}={}){
+async function fetchBounded(url, {maxBytes=1048576, timeoutMs=10000, headers={}, redirects=3, fetchImpl=fetch, feedContentType=false}={}){
   let current = url;
   for(let hop=0; hop<=redirects; hop++){
-    if(!isPublicHttpUrl(current)) throw new Error('url-not-public');
+    if(!isPublicHttpsUrl(current)) throw new Error('url-not-public');
     const res = await fetchImpl(current, {redirect:'manual', signal:AbortSignal.timeout(timeoutMs),
       headers:{'User-Agent':'poc-dashboard-collector/1.0', ...headers}});
     if([301,302,303,307,308].includes(res.status)){
@@ -146,11 +171,26 @@ async function fetchBounded(url, {maxBytes=1048576, timeoutMs=10000, headers={},
       current = new URL(loc, current).toString(); continue;
     }
     if(!res.ok) throw new Error(`upstream-${res.status}`);
-    const buf = await res.arrayBuffer();
-    if(buf.byteLength > maxBytes) throw new Error('too-large');
+    if(feedContentType){
+      const ct = (res.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+      const okTypes = ['application/rss+xml','application/atom+xml','application/xml','text/xml',
+        'application/xhtml+xml','text/plain','application/octet-stream',''];
+      if(!okTypes.includes(ct)) throw new Error('bad-content-type');
+    }
+    const declared = Number(res.headers.get('content-length'));
+    if(Number.isFinite(declared) && declared > maxBytes) throw new Error('too-large');
+    if(!res.body) return '';
+    const reader = res.body.getReader(), chunks=[]; let total=0;
+    for(;;){ const {done, value} = await reader.read(); if(done) break;
+      total += value.byteLength;
+      if(total > maxBytes){ await reader.cancel().catch(()=>{}); throw new Error('too-large'); }
+      chunks.push(value); }
+    const buf = new Uint8Array(total); let off=0;
+    for(const c of chunks){ buf.set(c, off); off+=c.byteLength; }
     return dec.decode(buf);
   }
 }
+export const isPublicHttpUrl = isPublicHttpsUrl; // alias legado, mesma regra https-only
 export const stripHtml = s => String(s ?? '').replace(/<[^>]*>/g,' ')
   .replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&nbsp;',' ')
   .replace(/\s+/g,' ').trim();
@@ -182,7 +222,7 @@ function normalize(rawItems, sourceSlug){
     const externalId = String(it.id ?? '').slice(0,2000);
     const link = String(it.link ?? '').slice(0,2000);
     const title = it.title ? stripHtml(it.title).slice(0,1000) : null;
-    if(!externalId || !link || !isPublicHttpUrl(link)) continue;
+    if(!externalId || !link || !isPublicHttpsUrl(link)) continue;
     out.push({source:sourceSlug, externalId, title, link, publishedAt:it.publishedAt || null});
   }
   return out;
@@ -231,7 +271,7 @@ export async function collect(source, input, fetchImpl=fetch){
       const tagSlug = input.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
       url = `https://wordpress.com/tag/${tagSlug}/feed/`;
     }
-    const xml = await fetchBounded(url, {fetchImpl});
+    const xml = await fetchBounded(url, {fetchImpl, feedContentType:true});
     let items = parseFeed(xml, source==='RSS'?1000:100);
     if(source==='RSS'){
       const ns = await sha256Hex(input.trim());
@@ -367,15 +407,20 @@ async function handlePasswordReset(request, env, url){
 }
 
 // ---- Mastodon OAuth (espelho de MastodonIntegrationService) ----
+// Escopo minimo do front: busca (read:search) + postar (write:statuses).
+// Sem favourite no painel, sem write:favourites (a lib Java inclui porque
+// ela expoe favourite/delete; divergencia declarada em PARIDADE.md).
+const MASTODON_SCOPE = 'read:search write:statuses';
 function mastodonAllowed(env, instance){
   const allowed = (env.MASTODON_ALLOWED_INSTANCES || 'https://mastodon.social').split(',').map(s=>s.trim());
-  return allowed.includes(instance) && isPublicHttpUrl(instance);
+  return allowed.includes(instance) && isPublicHttpsUrl(instance);
 }
 async function mastodonFetch(url, opts={}, fetchImpl=fetch){
   const res = await fetchImpl(url, {...opts, redirect:'manual', signal:AbortSignal.timeout(10000),
     headers:{'User-Agent':'poc-dashboard-collector/1.0', ...(opts.headers||{})}});
-  const text = await res.text();
-  if(text.length > 2097152) return {status:502, body:null};
+  const bytes = await readBoundedBody(res, 2097152);
+  if(bytes===null) return {status:502, body:null};
+  const text = dec.decode(bytes);
   let body=null; try{ body=JSON.parse(text); }catch{}
   return {status:res.status, body};
 }
@@ -394,8 +439,11 @@ async function handleMastodon(request, env, url, fetchImpl){
       const app = await db(env).prepare('SELECT * FROM mastodon_app WHERE instance=?').bind(row.instance).first();
       const key = await aesKeyFromHex(env.SCHEDULE_KEY);
       const secret = await decryptText(key, app.encrypted_client_secret);
+      const codeVerifier = row.encrypted_code_verifier
+        ? await decryptText(key, row.encrypted_code_verifier) : null;
       const form = new URLSearchParams({grant_type:'authorization_code', code, client_id:app.client_id, client_secret:secret,
-        redirect_uri:`${url.origin}/v1/integrations/mastodon/callback`, scope:'read write follow push'});
+        redirect_uri:`${url.origin}/v1/integrations/mastodon/callback`, scope:MASTODON_SCOPE,
+        ...(codeVerifier ? {code_verifier:codeVerifier} : {})});
       const tok = await mastodonFetch(`${row.instance}/oauth/token`, {method:'POST', body:form,
         headers:{'Content-Type':'application/x-www-form-urlencoded'}}, fetchImpl);
       if(tok.status!==200 || !tok.body?.access_token) throw new Error('token');
@@ -415,7 +463,7 @@ async function handleMastodon(request, env, url, fetchImpl){
     let app = await db(env).prepare('SELECT * FROM mastodon_app WHERE instance=?').bind(instance).first();
     if(!app){
       const form = new URLSearchParams({client_name:'poc-dashboard', redirect_uris:`${url.origin}/v1/integrations/mastodon/callback`,
-        scopes:'read write follow push', website:url.origin});
+        scopes:MASTODON_SCOPE, website:url.origin});
       const created = await mastodonFetch(`${instance}/api/v1/apps`, {method:'POST', body:form,
         headers:{'Content-Type':'application/x-www-form-urlencoded'}}, fetchImpl);
       if(created.status!==200 || !created.body?.client_id) return err(502,'mastodon-app-failed');
@@ -424,10 +472,15 @@ async function handleMastodon(request, env, url, fetchImpl){
       app = await db(env).prepare('SELECT * FROM mastodon_app WHERE instance=?').bind(instance).first();
     }
     const state = hex(crypto.getRandomValues(new Uint8Array(24)));
-    await db(env).prepare('INSERT INTO mastodon_oauth_state(state,user_id,instance,expires_at) VALUES (?,?,?,?)')
-      .bind(state, a.email, instance, new Date(Date.now()+600000).toISOString()).run();
+    // PKCE S256: verifier so no servidor (cifrado no D1), challenge na URL.
+    const codeVerifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(codeVerifier)));
+    await db(env).prepare('INSERT INTO mastodon_oauth_state(state,user_id,instance,expires_at,encrypted_code_verifier) VALUES (?,?,?,?,?)')
+      .bind(state, a.email, instance, new Date(Date.now()+600000).toISOString(),
+        await encryptText(key, codeVerifier)).run();
     const q = new URLSearchParams({response_type:'code', client_id:app.client_id,
-      redirect_uri:`${url.origin}/v1/integrations/mastodon/callback`, scope:'read write follow push', state});
+      redirect_uri:`${url.origin}/v1/integrations/mastodon/callback`, scope:MASTODON_SCOPE, state,
+      code_challenge:challenge, code_challenge_method:'S256'});
     return json({authorizationUrl:`${instance}/oauth/authorize?${q}`});
   }
   if(path.endsWith('/connection') && request.method==='GET'){
@@ -486,9 +539,17 @@ const SWAGGER_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset="utf
 export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch){
   const url = new URL(request.url), path = url.pathname, method = request.method;
   try{
-    if(path==='/v3/api-docs' || path.startsWith('/v3/api-docs/')) return json(OPENAPI);
-    if(path==='/swagger-ui.html' || path.startsWith('/swagger-ui/'))
-      return new Response(SWAGGER_HTML,{headers:{'Content-Type':'text/html; charset=utf-8',...SEC_HEADERS}});
+    if(path==='/v1/health' && method==='GET'){
+      try{ await db(env).prepare('SELECT 1 AS ok').first(); return json({status:'ok'}); }
+      catch{ logEvent('health-db-failed', 503, path); return json({status:'error'}, 503); }
+    }
+    // Swagger/OpenAPI protegido (POC interna): exige login/API key, zero dado
+    // na spec. Front busca com o token em memoria e abre via blob.
+    if(path==='/v3/api-docs' || path.startsWith('/v3/api-docs/') || path==='/swagger-ui.html' || path.startsWith('/swagger-ui/')){
+      const a = await auth(request, env, 'items:read'); if(a.error) return err(a.error,'unauthorized');
+      if(path.startsWith('/v3/')) return json(OPENAPI);
+      return new Response(SWAGGER_HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS}});
+    }
     if(path.startsWith('/v1/auth/password-reset/') || path==='/v1/admin/password-reset-link'){
       const reset = await handlePasswordReset(request, env, url);
       if(reset) return reset;
@@ -525,8 +586,14 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
       const source = url.searchParams.get('source');
       if(source){ where.push('source=?'); params.push(source.toLowerCase().replaceAll('_','-')); }
       const q = url.searchParams.get('q');
-      if(q){ where.push('LOWER(title) LIKE ?'); params.push(`%${q.toLowerCase()}%`); }
-      const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      if(q){ where.push("LOWER(title) LIKE ? ESCAPE '\\'");
+        params.push(`%${q.toLowerCase().replaceAll('\\','\\\\').replaceAll('%','\\%').replaceAll('_','\\_')}%`); }
+      const fromRaw = url.searchParams.get('from'), toRaw = url.searchParams.get('to');
+      const parseDate = v => { if(!v) return null;
+        if(!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(v)) return undefined;
+        const d = new Date(v); return isNaN(d) ? undefined : d.toISOString(); };
+      const from = parseDate(fromRaw), to = parseDate(toRaw);
+      if(from===undefined || to===undefined) return err(400,'bad-date');
       if(from && to && from>to) return err(400,'bad-range');
       if(from){ where.push('collected_at>=?'); params.push(from); }
       if(to){ where.push('collected_at<=?'); params.push(to); }
@@ -588,6 +655,7 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
       // Dispatcher oportunista: conta Free ja usa os 5 cron triggers; agendados
       // vencidos rodam quando o painel consulta o historico (declarado em PARIDADE.md).
       ctx.waitUntil(scheduled(env, fetchImpl));
+      ctx.waitUntil(runBackupIfDue(env));
       const page=clampPage(url.searchParams.get('page')), size=clampSize(url.searchParams.get('size'));
       const rows = await db(env).prepare('SELECT * FROM collection_run ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?').bind(size,page*size).all();
       return json(await Promise.all((rows.results||[]).map(r=>runOut(env,r))));
@@ -607,7 +675,7 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
       const a = await auth(request, env, 'admin:users'); if(a.error) return err(a.error,'unauthorized');
       const {body, error} = await readJson(request); if(error) return err(error,'bad-request');
       const email=String(body.email||'').trim(), password=String(body.password||''), role=String(body.role||'');
-      if(!email.includes('@') || email.length>254 || enc.encode(password).length<12 || enc.encode(password).length>72 || !SCOPES[role])
+      if(!email.includes('@') || email.length>254 || !isStrongPassword(password) || !SCOPES[role])
         return err(400,'bad-request');
       const exists = await db(env).prepare('SELECT id FROM user_account WHERE email=?').bind(email).first();
       if(exists) return err(409,'email-exists');
@@ -622,18 +690,29 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
       const row = await db(env).prepare('SELECT * FROM user_account WHERE id=?').bind(+deactivate[1]).first();
       if(!row) return err(404,'not-found');
       if(row.email===a.email) return err(409,'cannot-deactivate-self');
-      await db(env).prepare('UPDATE user_account SET enabled=0 WHERE id=?').bind(row.id).run();
+      await db(env).prepare('UPDATE user_account SET enabled=0, token_version=token_version+1 WHERE id=?').bind(row.id).run();
       return new Response(null,{status:204,headers:SEC_HEADERS});
     }
     if(path.startsWith('/v1/')) return err(404,'not-found');
     return serveAsset(request, env, url);
   }catch{
+    logEvent('internal-error', 500, path);
     return err(500,'internal-error');
   }
 }
 const MIME = {html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png',ico:'image/x-icon',json:'application/json',webmanifest:'application/manifest+json',txt:'text/plain',xml:'application/xml'};
 async function serveAsset(request, env, url){
-  if(env.ASSETS) return env.ASSETS.fetch(request);
+  if(env.ASSETS){
+    // Static assets de verdade nao invocam o Worker (run_worker_first so API)
+    // e recebem os headers do _headers; quando o Worker e invocado p/ um
+    // asset (fallback/SPA), o pacote completo vai daqui tambem.
+    const res = await env.ASSETS.fetch(request);
+    const headers = new Headers(res.headers);
+    for(const [k,v] of Object.entries(SEC_HEADERS)) headers.set(k,v);
+    if(url.pathname.startsWith('/assets/')) headers.set('Cache-Control','public, max-age=31536000, immutable');
+    else if(!headers.get('Cache-Control')) headers.set('Cache-Control','public, max-age=300');
+    return new Response(res.body, {status:res.status, headers});
+  }
   let pathname = url.pathname==='/' ? '/index.html' : url.pathname;
   let asset = assetsMap()[pathname];
   if(!asset && !pathname.includes('.')){ pathname='/index.html'; asset=assetsMap()[pathname]; }
@@ -644,12 +723,64 @@ async function serveAsset(request, env, url){
   return new Response(bytes,{headers:{'Content-Type':MIME[ext]||'application/octet-stream',
     'Cache-Control':immutable?'public, max-age=31536000, immutable':'public, max-age=300', ...SEC_HEADERS}});
 }
+// ---- Backup automatico do D1 (Free, oportunista) ----
+// Sem slot de cron no Free: roda no dispatcher oportunista (GET historico /
+// scheduled) no maximo 1x/dia. Payload SEM segredo (fora password_hash,
+// token_hash, encrypted_*) e cifrado com AES-GCM (SCHEDULE_KEY) na tabela
+// backup_snapshot do proprio D1: protege contra erro humano/migracao, nao
+// contra perda do banco — copia fora da Cloudflare e o script
+// cloudflare/scripts/backup-d1.mjs + age/B2/Hetzner (ver DEPLOY.md).
+// Retencao em camadas: diarios 7, semanais 4, mensais 6 (poda no ato).
+// Falha: log estruturado 1x por tentativa diaria (sem spam).
+export const BACKUP_TABLES = {
+  collected_item:'*',
+  collection_run:'id,source,status,created_at,scheduled_at,started_at,finished_at,fetched,inserted,duplicates,error_message',
+  item_removal:'*', user_account:'id,email,role,enabled,created_at,token_version',
+  auth_audit:'*', schema_migrations:'*'
+};
+export async function runBackupIfDue(env){
+  if(!env.SCHEDULE_KEY) return {skipped:'no-key'};
+  const last = await db(env).prepare('SELECT created_at FROM backup_snapshot ORDER BY created_at DESC LIMIT 1').first();
+  if(last && Date.now() - Date.parse(last.created_at) < 86400000) return {skipped:'fresh'};
+  try{
+    const tables = {};
+    for(const [table, cols] of Object.entries(BACKUP_TABLES)){
+      const rows = await db(env).prepare(`SELECT ${cols} FROM ${table}`).all();
+      tables[table] = rows.results || [];
+    }
+    const payload = JSON.stringify({backup:'poc-dashboard-d1', version:1, createdAt:nowIso(), tables});
+    if(/password_hash|token_hash|encrypted_/.test(payload)) throw new Error('secret-in-backup');
+    const key = await aesKeyFromHex(env.SCHEDULE_KEY);
+    const sealed = await encryptText(key, payload);
+    await db(env).prepare('INSERT INTO backup_snapshot(created_at, payload_encrypted, counts) VALUES (?,?,?)')
+      .bind(nowIso(), sealed, JSON.stringify(Object.fromEntries(
+        Object.entries(tables).map(([t,r])=>[t,r.length])))).run();
+    // Poda em camadas: mantem o mais novo de cada dia (7d), semana (28d), mes (180d).
+    const all = await db(env).prepare('SELECT id, created_at FROM backup_snapshot ORDER BY created_at DESC').all();
+    const keep = new Set(), seenDay=new Set(), seenWeek=new Set(), seenMonth=new Set();
+    for(const row of (all.results||[])){
+      const d = new Date(row.created_at), ageDays = (Date.now()-d)/86400000;
+      const day=d.toISOString().slice(0,10), month=day.slice(0,7);
+      const week=`${d.getUTCFullYear()}-W${Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7)}`;
+      if(ageDays<=7 && !seenDay.has(day)){ keep.add(row.id); seenDay.add(day); }
+      else if(ageDays<=28 && !seenWeek.has(week)){ keep.add(row.id); seenWeek.add(week); }
+      else if(ageDays<=180 && !seenMonth.has(month)){ keep.add(row.id); seenMonth.add(month); }
+    }
+    for(const row of (all.results||[]))
+      if(!keep.has(row.id)) await db(env).prepare('DELETE FROM backup_snapshot WHERE id=?').bind(row.id).run();
+    return {created:true, kept:keep.size};
+  }catch{
+    logEvent('backup-failed', 500, '/backup');
+    return {error:true};
+  }
+}
 export async function scheduled(env, fetchImpl=fetch){
   const due = await db(env).prepare("SELECT id FROM collection_run WHERE status='PENDING' AND scheduled_at IS NOT NULL AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 20")
     .bind(nowIso()).all();
   for(const row of (due.results||[])) await executeRun(env, row.id, fetchImpl);
   await db(env).prepare('DELETE FROM mastodon_oauth_state WHERE expires_at<?').bind(nowIso()).run();
   await db(env).prepare('DELETE FROM password_reset_token WHERE expires_at<?').bind(nowIso()).run();
+  await runBackupIfDue(env);
   await db(env).prepare('DELETE FROM password_reset_attempt WHERE created_at<?')
     .bind(new Date(Date.now()-86400000).toISOString()).run();
 }

@@ -2,7 +2,6 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -12,7 +11,7 @@ public final class MastodonCollector implements FeedCollector {
 
     public MastodonCollector() { this(ENDPOINT); }
     public MastodonCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
-    public MastodonCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
+    MastodonCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String tag = RestJsonSupport.requiredInput(input, 101, "Mastodon hashtag");

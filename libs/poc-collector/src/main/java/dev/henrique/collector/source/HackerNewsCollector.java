@@ -2,7 +2,6 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -12,7 +11,7 @@ public final class HackerNewsCollector implements FeedCollector {
 
     public HackerNewsCollector() { this(ENDPOINT); }
     public HackerNewsCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
-    public HackerNewsCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
+    HackerNewsCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "Hacker News query");

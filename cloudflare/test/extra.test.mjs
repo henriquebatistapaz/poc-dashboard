@@ -232,7 +232,7 @@ test('helpers: isPublicHttpUrl, parseFeed, stripHtml, slug, cripto, jwt', async 
     'http://224.0.0.1/', 'http://[::1]/', 'nao-e-url', 'https://user@example.com/']) {
     assert.equal(isPublicHttpUrl(bad), false, bad);
   }
-  for (const good of ['https://example.com/feed', 'http://172.32.0.1/', 'http://8.8.8.8/x']) {
+  for (const good of ['https://example.com/feed', 'https://172.32.0.1/', 'https://8.8.8.8/x']) {
     assert.equal(isPublicHttpUrl(good), true, good);
   }
   assert.deepEqual(parseFeed('<rss><channel></channel></rss>'), []);
@@ -771,11 +771,11 @@ test('scheduled: executa devido com fetch mockado e limpa state expirado', async
 test('default export, openapi/swagger subrotas, erro interno 500', async () => {
   const env = myEnv();
   const token = await login(env);
-  const docs = await worker.fetch(req('/v3/api-docs/extra'), env, { waitUntil() {} });
+  const docs = await worker.fetch(req('/v3/api-docs/extra', authH(token)), env, { waitUntil() {} });
   assert.equal(docs.status, 200);
   assert.equal((await docs.json()).openapi, '3.0.0');
   assert.ok(docs.headers.get('Content-Security-Policy'));
-  const swagger = await handle(req('/swagger-ui/index.html'), env);
+  const swagger = await handle(req('/swagger-ui/index.html', authH(token)), env);
   assert.equal(swagger.status, 200);
   assert.match(await swagger.text(), /poc-dashboard API/);
   const waits = [];

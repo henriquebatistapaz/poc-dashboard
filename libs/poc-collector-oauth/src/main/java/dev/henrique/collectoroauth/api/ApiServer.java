@@ -1,5 +1,6 @@
 package dev.henrique.collectoroauth.api;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -44,13 +45,6 @@ public final class ApiServer implements AutoCloseable {
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     }
 
-    /** Sem socket: só o handler, para testes em processo. */
-    ApiServer(ApiConfig config, MastodonBackend backend, boolean semSocket) {
-        this.config = config;
-        this.backend = backend;
-        this.server = null;
-    }
-
     public void start() {
         server.start();
     }
@@ -60,10 +54,10 @@ public final class ApiServer implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (server != null) server.stop(0);
+        server.stop(0);
     }
 
-    void handle(HttpExchange ex) throws IOException {
+    private void handle(HttpExchange ex) throws IOException {
         try {
             addCors(ex);
             String method = ex.getRequestMethod();
@@ -223,18 +217,15 @@ public final class ApiServer implements AutoCloseable {
         if (type == null || !type.toLowerCase().startsWith("application/json")) {
             throw new ApiException(415, "Use Content-Type: application/json.");
         }
-        InputStream in = ex.getRequestBody();
         byte[] bytes;
-        try {
+        try (InputStream in = ex.getRequestBody()) {
             bytes = in.readNBytes(MAX_BODY_BYTES + 1);
-        } finally {
-            in.close();
         }
         if (bytes.length > MAX_BODY_BYTES) throw new ApiException(413, "Corpo da requisição grande demais.");
         JsonNode json;
         try {
             json = mapper.readTree(bytes);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+        } catch (JsonProcessingException exception) {
             throw new IllegalArgumentException("Corpo JSON inválido.");
         }
         if (!json.isObject()) throw new IllegalArgumentException("Corpo JSON inválido.");
@@ -264,12 +255,10 @@ public final class ApiServer implements AutoCloseable {
         byte[] bytes = mapper.writeValueAsBytes(body);
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.sendResponseHeaders(status, bytes.length);
-        OutputStream out = ex.getResponseBody();
-        try {
+        try (OutputStream out = ex.getResponseBody()) {
             out.write(bytes);
-        } finally {
-            out.close();
         }
     }
 

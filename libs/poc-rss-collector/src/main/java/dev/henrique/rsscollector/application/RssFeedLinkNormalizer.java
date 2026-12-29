@@ -25,9 +25,10 @@ public class RssFeedLinkNormalizer {
         int port = value.getPort();
         if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
         String host = value.getHost().toLowerCase(Locale.ROOT);
-        String path = value.getRawPath();
+        if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
+        String authority = host.contains(":") ? "[" + host + "]" : host;
         String query = normalizeQuery(value.getRawQuery());
-        return URI.create(scheme + "://" + host + (port < 0 ? "" : ":" + port) + path
+        return URI.create(scheme + "://" + authority + (port < 0 ? "" : ":" + port) + value.getRawPath()
                 + (query == null ? "" : "?" + query)).normalize();
     }
 
@@ -35,7 +36,6 @@ public class RssFeedLinkNormalizer {
         if (rawQuery == null || rawQuery.isEmpty()) return null;
         List<String> kept = new ArrayList<>();
         for (String parameter : rawQuery.split("&", -1)) {
-            if (parameter.isEmpty()) continue;
             String name = parameter.contains("=") ? parameter.substring(0, parameter.indexOf('=')) : parameter;
             String decodedName = URLDecoder.decode(name.replace("+", "%2B"), StandardCharsets.UTF_8)
                     .toLowerCase(Locale.ROOT);

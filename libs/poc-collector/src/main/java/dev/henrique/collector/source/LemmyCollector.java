@@ -2,7 +2,6 @@ package dev.henrique.collector.source;
 
 import dev.henrique.collector.feed.FeedItem;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -12,7 +11,7 @@ public final class LemmyCollector implements FeedCollector {
 
     public LemmyCollector() { this(ENDPOINT); }
     public LemmyCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
-    public LemmyCollector(URI endpoint, HttpClient http) { this.client = new RestJsonClient(endpoint, http, new com.fasterxml.jackson.databind.ObjectMapper()); }
+    LemmyCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "Lemmy query");

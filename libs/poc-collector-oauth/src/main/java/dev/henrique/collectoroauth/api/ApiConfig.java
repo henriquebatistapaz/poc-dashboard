@@ -13,7 +13,11 @@ public record ApiConfig(int port, String frontendUrl, String redirectUri, boolea
     public ApiConfig {
         if (port < 0 || port > 65535) throw new IllegalArgumentException("Porta inválida.");
         URI frontend = URI.create(frontendUrl);
-        if (frontend.getHost() == null) throw new IllegalArgumentException("FRONTEND_URL inválida.");
+        if (frontend.getHost() == null || frontend.getUserInfo() != null
+                || !("https".equalsIgnoreCase(frontend.getScheme())
+                        || "http".equalsIgnoreCase(frontend.getScheme()))) {
+            throw new IllegalArgumentException("FRONTEND_URL inválida.");
+        }
         if (sessionTtl == null || sessionTtl.isNegative() || sessionTtl.isZero()) {
             throw new IllegalArgumentException("Duração da sessão inválida.");
         }

@@ -77,6 +77,23 @@ let detailController: AbortController | undefined
 let historyController: AbortController | undefined
 let runController: AbortController | undefined
 
+async function openApiDocs() {
+  // Swagger protegido: busca com o token em memoria e abre via blob
+  // (token nunca vai na URL).
+  const tab = window.open('', '_blank', 'noopener')
+  try {
+    const res = await fetch('/swagger-ui.html', {
+      headers: { Authorization: `Bearer ${token.value}` }, credentials: 'omit', cache: 'no-store',
+    })
+    if (!res.ok) throw new Error(String(res.status))
+    const url = URL.createObjectURL(await res.blob())
+    if (tab) tab.location.href = url
+    else window.location.href = url
+  } catch {
+    tab?.close()
+  }
+}
+
 function logout(expired = false) {
   clearTimeout(expiryTimer)
   listController?.abort()
@@ -385,8 +402,11 @@ onBeforeUnmount(() => {
         <a class="nav-item" :class="{ active: mastodonView }" href="#mastodon"><Share2 :size="18" aria-hidden="true" />{{ t('mastodon.title') }}</a>
       </nav>
       <div class="sidebar-bottom">
-        <a class="nav-item" href="/swagger-ui.html" target="_blank" rel="noopener noreferrer">
+        <button class="nav-item" type="button" @click="openApiDocs">
           <BookOpen :size="17" aria-hidden="true" />{{ t('dashboard.apiDocs') }}<ArrowUpRight :size="13" aria-hidden="true" />
+        </button>
+        <a class="nav-item" href="/privacidade.html">
+          <ShieldCheck :size="17" aria-hidden="true" />{{ t('dashboard.privacy') }}
         </a>
         <div class="private-note"><ShieldCheck :size="15" aria-hidden="true" /><span>{{ t('dashboard.local') }}</span></div>
       </div>
@@ -478,14 +498,11 @@ onBeforeUnmount(() => {
             <a class="nav-item" :class="{ active: mastodonView }" href="#mastodon" @click="closeMobileMenu(false)">
               <Share2 :size="18" aria-hidden="true" />{{ t('mastodon.title') }}
             </a>
-            <a
-              class="nav-item"
-              href="/swagger-ui.html"
-              target="_blank"
-              rel="noopener noreferrer"
-              @click="closeMobileMenu(false)"
-            >
+            <button class="nav-item" type="button" @click="closeMobileMenu(false); openApiDocs()">
               <BookOpen :size="17" aria-hidden="true" />{{ t('dashboard.apiDocs') }}<ArrowUpRight :size="13" aria-hidden="true" />
+            </button>
+            <a class="nav-item" href="/privacidade.html" @click="closeMobileMenu(false)">
+              <ShieldCheck :size="17" aria-hidden="true" />{{ t('dashboard.privacy') }}
             </a>
           </nav>
           <div class="private-note"><ShieldCheck :size="15" aria-hidden="true" /><span>{{ t('dashboard.local') }}</span></div>

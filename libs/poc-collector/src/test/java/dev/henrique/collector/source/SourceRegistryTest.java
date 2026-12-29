@@ -15,8 +15,8 @@ class SourceRegistryTest {
         assertEquals(CapabilityStatus.UNAVAILABLE, registry.get(CollectorSource.ISSUU).status());
         for (CollectorSource source : new CollectorSource[]{CollectorSource.MASTODON, CollectorSource.LEMMY,
                 CollectorSource.DEV_TO, CollectorSource.HACKER_NEWS, CollectorSource.STACK_EXCHANGE,
-                CollectorSource.GITHUB, CollectorSource.TABNEWS, CollectorSource.WIKIPEDIA,
-                CollectorSource.GITLAB, CollectorSource.LOBSTERS}) {
+                CollectorSource.GITHUB, CollectorSource.TABNEWS, CollectorSource.WIKIPEDIA, CollectorSource.GITLAB,
+                CollectorSource.LOBSTERS}) {
             assertEquals(CapabilityStatus.AVAILABLE, registry.get(source).status());
         }
     }

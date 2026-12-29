@@ -7,6 +7,7 @@ import dev.henrique.collector.feed.JdkHttpFeedFetcher;
 import dev.henrique.collector.feed.RssFeedParser;
 import dev.henrique.collector.service.CollectorScheduler;
 import dev.henrique.collector.service.CollectorStateStore;
+import dev.henrique.collector.service.CollectorKafkaOutbox;
 import dev.henrique.collector.service.ScheduledFeed;
 import dev.henrique.collector.service.SecretBox;
 import dev.henrique.collector.source.*;
@@ -69,24 +70,6 @@ public final class CollectorApiServer implements AutoCloseable {
         server.createContext("/", this::handle);
     }
 
-    /** Sem socket: só o handler, para testes em processo. */
-    CollectorApiServer(CollectorService collector, CollectorStateStore store, SecretBox secretBox,
-                       String apiKey, long retentionDays) {
-        if (apiKey == null || apiKey.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalArgumentException("COLLECTOR_API_KEY must contain at least 32 bytes.");
-        }
-        if (retentionDays < 1 || retentionDays > 3_650) {
-            throw new IllegalArgumentException("COLLECTOR_RETENTION_DAYS must be between 1 and 3650.");
-        }
-        this.server = null;
-        this.executor = null;
-        this.collector = collector;
-        this.store = store;
-        this.secretBox = secretBox;
-        this.apiKey = apiKey.getBytes(StandardCharsets.UTF_8);
-        this.retentionDays = retentionDays;
-    }
-
     public void start() {
         server.start();
     }
@@ -97,8 +80,8 @@ public final class CollectorApiServer implements AutoCloseable {
 
     @Override
     public void close() {
-        if (server != null) server.stop(1);
-        if (executor != null) executor.shutdownNow();
+        server.stop(1);
+        executor.shutdownNow();
     }
 
     void handle(HttpExchange exchange) throws IOException {
@@ -279,6 +262,7 @@ public final class CollectorApiServer implements AutoCloseable {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         if (status == 204) {
             exchange.sendResponseHeaders(status, -1);
         } else {
@@ -287,19 +271,67 @@ public final class CollectorApiServer implements AutoCloseable {
         }
     }
 
-    /** Configuração vinda do ambiente; o entrypoint fica em CollectorApiServerMain. */
-    record Config(String secretKey, String apiKey, long retentionDays, int port, String bind, Path dataFile) { }
+    public static void main(String[] args) throws Exception {
+        var handle = startFromEnvironment(System.getenv());
+        Runtime.getRuntime().addShutdownHook(new Thread(handle::close));
+    }
 
-    static Config configFrom(java.util.Map<String, String> environment) {
+    static ServiceHandle startFromEnvironment(java.util.Map<String, String> environment) throws IOException {
+        var fetcher = new JdkHttpFeedFetcher();
+        var parser = new RssFeedParser();
+        var registry = new SourceRegistry();
+        var collector = new CollectorService(registry,
+                new GoogleNewsCollector(fetcher, parser),
+                new WordPressFeedCollector(fetcher, parser));
+        SecretBox secretBox = SecretBox.fromEnvironment(environment.get("COLLECTOR_SECRET_KEY"));
+        String apiKey = environment.get("COLLECTOR_API_KEY");
         long retentionDays = parseLong(environment.getOrDefault("COLLECTOR_RETENTION_DAYS", "30"), "COLLECTOR_RETENTION_DAYS");
-        int port = (int) parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
-        return new Config(
-                environment.get("COLLECTOR_SECRET_KEY"),
-                environment.get("COLLECTOR_API_KEY"),
-                retentionDays,
-                port,
-                environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1"),
-                Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json")));
+        long portValue = parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
+        if (portValue < 0 || portValue > 65_535) {
+            throw new IllegalArgumentException("COLLECTOR_PORT must be between 0 and 65535.");
+        }
+        int port = (int) portValue;
+        String bind = environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1");
+        InetAddress address = InetAddress.getByName(bind);
+        Path dataFile = Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json"));
+        boolean publishEvents = Boolean.parseBoolean(environment.getOrDefault("COLLECTOR_EVENTS_ENABLED", "false"));
+        var store = new CollectorStateStore(dataFile, publishEvents);
+        var scheduler = new CollectorScheduler(collector, store, secretBox, retentionDays);
+        var api = new CollectorApiServer(new InetSocketAddress(address, port), collector, store,
+                secretBox, apiKey, retentionDays);
+        CollectorKafkaOutbox outbox = null;
+        try {
+            store.deleteExpired(Instant.now().minusSeconds(retentionDays * 86_400));
+            if (publishEvents) {
+                outbox = new CollectorKafkaOutbox(store,
+                        environment.getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
+                        environment.getOrDefault("COLLECTOR_EVENTS_TOPIC", "collector.items"));
+                outbox.start();
+            }
+            scheduler.start();
+            api.start();
+        } catch (RuntimeException failure) {
+            scheduler.close();
+            api.close();
+            closeOutbox(outbox);
+            throw failure;
+        }
+        CollectorKafkaOutbox publisher = outbox;
+        return () -> {
+            scheduler.close();
+            api.close();
+            closeOutbox(publisher);
+        };
+    }
+
+    static void closeOutbox(CollectorKafkaOutbox outbox) {
+        if (outbox != null) outbox.close();
+    }
+
+    @FunctionalInterface
+    interface ServiceHandle extends AutoCloseable {
+        @Override
+        void close();
     }
 
     private static long parseLong(String value, String name) {

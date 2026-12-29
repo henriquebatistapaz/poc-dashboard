@@ -1,10 +1,10 @@
 # Deploy e execução local
 
-CLI Java para coletar links de fontes públicas e feeds RSS/Atom configurados.
+CLI Java para coletar links de fontes RSS/Atom públicas. O suporte ao Reddit foi cancelado e removido.
 
 ## Validação local
 
-Use JDK 27.0.x e Maven 3.9.16. O JAR mantém bytecode Java 21 até a atualização dos consumidores runner e dashboard. Execute os comandos a partir da raiz do repositório.
+Use JDK 27.0.x e Maven 3.9.16. O JAR exige um runtime Java 27 e publica bytecode de release 27. Execute os comandos a partir da raiz do repositório.
 
 ```sh
 mvn clean verify

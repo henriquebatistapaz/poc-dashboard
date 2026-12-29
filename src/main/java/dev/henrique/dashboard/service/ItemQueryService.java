@@ -49,7 +49,9 @@ public class ItemQueryService {
                 predicates.add(cb.equal(root.get("source"), normalized));
             }
             if (q != null && !q.isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("title")), "%" + q.trim().toLowerCase(Locale.ROOT) + "%"));
+                String escaped = q.trim().toLowerCase(Locale.ROOT)
+                        .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+                predicates.add(cb.like(cb.lower(root.get("title")), "%" + escaped + "%", '\\'));
             }
             if (from != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("collectedAt"), from));

@@ -6,7 +6,6 @@ import dev.henrique.collectoroauth.MastodonPost;
 import dev.henrique.collectoroauth.MastodonSearchService;
 import dev.henrique.collectoroauth.MastodonWriteService;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,23 +17,10 @@ public final class MastodonBackend {
     private final SessionStore sessions;
     private final String redirectUri;
     private final Map<String, MastodonOAuthClient.OAuthApp> apps = new ConcurrentHashMap<>();
-    private final HttpClient http;
 
     public MastodonBackend(SessionStore sessions, String redirectUri) {
-        this(sessions, redirectUri, HttpClient.newBuilder()
-                .connectTimeout(java.time.Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build());
-    }
-
-    MastodonBackend(SessionStore sessions, String redirectUri, HttpClient http) {
         this.sessions = sessions;
         this.redirectUri = redirectUri;
-        this.http = http;
-    }
-
-    private MastodonOAuthClient oauth(String origin) {
-        return new MastodonOAuthClient(origin, http);
     }
 
     /** Inicia o login: registra o app na instância (uma vez) e devolve a URL de autorização. */
@@ -43,14 +29,17 @@ public final class MastodonBackend {
             throw new IllegalArgumentException("Parâmetro obrigatório: instance");
         }
         String origin = MastodonConfig.originOf(URI.create(instanceInput.trim()));
-        MastodonOAuthClient oauth = oauth(origin);
+        MastodonOAuthClient oauth = new MastodonOAuthClient(URI.create(origin));
         MastodonOAuthClient.OAuthApp app = apps.get(origin);
         if (app == null) {
+            if (apps.size() >= 100) {
+                throw new ApiException(429, "Limite de instâncias atingido.");
+            }
             app = oauth.registerApp(APP_NAME, redirectUri);
             apps.put(origin, app);
         }
         MastodonOAuthClient.AuthorizationRequest request = oauth.authorizationRequest(app);
-        sessions.putPending(request.state(), app, origin);
+        sessions.putPending(request.state(), app, origin, request.codeVerifier());
         return request.url().toString();
     }
 
@@ -58,7 +47,8 @@ public final class MastodonBackend {
     public String finishLogin(String state, String code) {
         SessionStore.PendingLogin pending = sessions.takePending(state)
                 .orElseThrow(() -> new ApiException(400, "Login expirado ou inválido."));
-        String token = oauth(pending.origin()).exchangeCode(pending.app(), code);
+        String token = new MastodonOAuthClient(URI.create(pending.origin()))
+                .exchangeCode(pending.app(), code, pending.codeVerifier());
         return sessions.create(pending.origin(), token);
     }
 
@@ -71,24 +61,19 @@ public final class MastodonBackend {
     }
 
     public List<MastodonPost> search(String sessionId, String query, int limit) {
-        var service = new MastodonSearchService(config(sessionId), http);
-        return service.searchPublicStatuses(query, limit);
+        return new MastodonSearchService(config(sessionId)).searchPublicStatuses(query, limit);
     }
 
     public MastodonPost publish(String sessionId, String text, String visibility) {
-        return write(sessionId).publish(text, visibility);
+        return new MastodonWriteService(config(sessionId)).publish(text, visibility);
     }
 
     public boolean favourite(String sessionId, String statusId) {
-        return write(sessionId).favourite(statusId);
+        return new MastodonWriteService(config(sessionId)).favourite(statusId);
     }
 
     public void delete(String sessionId, String statusId) {
-        write(sessionId).delete(statusId);
-    }
-
-    private MastodonWriteService write(String sessionId) {
-        return new MastodonWriteService(config(sessionId), http);
+        new MastodonWriteService(config(sessionId)).delete(statusId);
     }
 
     private MastodonConfig config(String sessionId) {

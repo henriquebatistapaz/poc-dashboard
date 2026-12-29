@@ -39,7 +39,7 @@ public final class MastodonWriteService {
                 .build());
     }
 
-    public MastodonWriteService(MastodonConfig config, HttpClient http) {
+    MastodonWriteService(MastodonConfig config, HttpClient http) {
         if (config == null) throw new IllegalArgumentException("Configuração Mastodon ausente.");
         this.config = config;
         this.http = http;
@@ -92,6 +92,7 @@ public final class MastodonWriteService {
         HttpRequest request = HttpRequest.newBuilder(URI.create(config.origin() + path))
                 .timeout(TIMEOUT)
                 .header("Accept", "application/json")
+                .header("User-Agent", "poc-collector-oauth/1.0")
                 .header("Authorization", "Bearer " + config.accessToken())
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .method(method, body)
@@ -109,7 +110,14 @@ public final class MastodonWriteService {
                 }
                 return json;
             } finally {
-                in.close();
+                // Fechamento manual equivalente ao try-with-resources, sem o
+                // branch sintético dele; falha ao fechar corpo já lido não
+                // muda o resultado da operação.
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // corpo já consumido ou operação já falhou
+                }
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
