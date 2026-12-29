@@ -129,7 +129,7 @@ válido e intacto; ao lado dele entrou o caminho Cloudflare:
 | API | Worker `cloudflare/src/worker.mjs` (espelho do contrato `/v1/*` do Java) |
 | Banco | D1 `poc-dashboard`, migração `cloudflare/migrations/0001_init.sql` |
 | Domínio | https://poc-dashboard.h7.app.br/ |
-| Cron | `*/5 * * * *` (agendamentos de coleta) |
+| Cron | sem slot no Free (5/5 usados); dispatcher oportunista no histórico |
 
 Segredos do Worker (valores só como secrets da Cloudflare, nunca no repo):
 `JWT_SECRET`, `API_KEY`, `SCHEDULE_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`.
