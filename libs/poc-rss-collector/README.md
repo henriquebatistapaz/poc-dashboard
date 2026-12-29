@@ -86,6 +86,12 @@ O teste externo usa timeout e limite de 1 MB. Essas URLs também servem para ins
 
 ## Stack
 
-Java 27, Spring Boot 4.1.2, Maven, JUnit 5, Spring MVC e springdoc-openapi.
+Java 27, Spring Boot, Maven, JUnit 5, Spring MVC e springdoc-openapi.
 
 Veja [SPEC.md](SPEC.md) para escopo e decisões, e [TODO.md](TODO.md) para as próximas fatias.
+
+## Eventos Kafka
+
+Ative `RSS_EVENTS_ENABLED=true` para publicar os itens das operações de cadastro e atualização em `collector.items`. Configure `KAFKA_BOOTSTRAP_SERVERS`, `RSS_EVENTS_TOPIC` e um volume persistente para `RSS_EVENTS_DB_PATH`. A outbox preserva o evento enquanto Kafka estiver indisponível. Após confirmação, mantém a chave do item para deduplicar publicações futuras, inclusive após reinício do registro de feeds em memória.
+
+Configure `RSS_EVENTS_LOCATION` somente quando todos os feeds dessa instância representam uma localidade conhecida. Seu valor será usado em `payload.location.query` para geocodificação automática.

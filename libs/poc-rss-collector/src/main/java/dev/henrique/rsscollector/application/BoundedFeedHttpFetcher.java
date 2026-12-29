@@ -31,8 +31,7 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
     @Override
     public String fetch(String feedUrl) throws IOException {
         URI current = URI.create(feedUrl);
-        int redirects = 0;
-        while (true) {
+        for (int redirects = 0; ; redirects++) {
             String currentUrl = current.toString();
             if (!linkValidator.resolvesOnlyToPublicAddresses(currentUrl)) {
                 throw new IOException("Feed URL resolves to a non-public or invalid destination");
@@ -42,6 +41,7 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
             connection.setReadTimeout(TIMEOUT_MILLIS);
             connection.setRequestProperty("Accept", "application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9");
             connection.setRequestProperty("User-Agent", "MultiSourceFeedValidator/0.1 (+public-feed-check)");
+            connection.setRequestProperty("Accept-Encoding", "identity");
             connection.setInstanceFollowRedirects(false);
             try {
                 int status = connection.getResponseCode();
@@ -50,19 +50,33 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
                     if (location == null || redirects == MAX_REDIRECTS) {
                         throw new IOException("Feed redirect is missing or exceeds the limit");
                     }
-                    redirects++;
-                    current = current.resolve(location);
+                    URI next = current.resolve(location);
+                    if ("https".equalsIgnoreCase(current.getScheme())
+                            && !"https".equalsIgnoreCase(next.getScheme())) {
+                        throw new IOException("Feed redirect downgrades HTTPS to HTTP");
+                    }
+                    current = next;
                     if (!linkValidator.isValidFeedUrl(current.toString())) {
                         throw new IOException("Feed redirected to an unsafe URL");
                     }
                     continue;
                 }
+                if (status == 429) {
+                    // Sem retry imediato: quem chama agenda o próximo refresh.
+                    throw new IOException("Feed server rate limit reached; retry later");
+                }
                 if (status < 200 || status >= 300) {
                     throw new IOException("Feed server returned HTTP " + status);
                 }
-                var input = connection.getInputStream();
-                var output = new ByteArrayOutputStream();
-                try {
+                String contentType = connection.getHeaderField("Content-Type");
+                if (contentType != null && !isFeedContentType(contentType)) {
+                    throw new IOException("Feed server returned an unsupported content type");
+                }
+                String contentEncoding = connection.getHeaderField("Content-Encoding");
+                if (contentEncoding != null && !contentEncoding.equalsIgnoreCase("identity")) {
+                    throw new IOException("Feed server returned an unsupported content encoding");
+                }
+                try (var input = connection.getInputStream(); var output = new ByteArrayOutputStream()) {
                     byte[] buffer = new byte[8192];
                     int total = 0;
                     int read;
@@ -72,13 +86,19 @@ public class BoundedFeedHttpFetcher implements FeedDocumentFetcher {
                         output.write(buffer, 0, read);
                     }
                     return output.toString(StandardCharsets.UTF_8);
-                } finally {
-                    input.close();
                 }
             } finally {
                 connection.disconnect();
             }
         }
+    }
+
+    static boolean isFeedContentType(String contentType) {
+        String type = contentType.split(";", 2)[0].trim().toLowerCase(java.util.Locale.ROOT);
+        return type.equals("application/rss+xml") || type.equals("application/atom+xml")
+                || type.equals("application/xml") || type.equals("text/xml")
+                || type.equals("application/xhtml+xml") || type.equals("text/plain")
+                || type.equals("application/octet-stream");
     }
 
     @FunctionalInterface

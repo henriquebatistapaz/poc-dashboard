@@ -13,6 +13,7 @@ const confirmation = ref('')
 const busy = ref(false)
 const errorKey = ref('')
 const done = ref(false)
+const checked = ref(false)
 
 onMounted(() => {
   // Token vem no fragmento (#token=): nunca chega ao servidor nem ao referrer.
@@ -21,6 +22,8 @@ onMounted(() => {
   const query = new URLSearchParams(window.location.search)
   token.value = hash.get('token') || query.get('token') || ''
   if (token.value) window.history.replaceState(null, '', window.location.pathname)
+  else errorKey.value = 'reset.missingToken'
+  checked.value = true
 })
 
 function strongEnough(value: string) {
@@ -97,7 +100,7 @@ async function submit() {
             :placeholder="t('login.passwordPlaceholder')"
             maxlength="72"
             required
-            :disabled="busy"
+            :disabled="busy || (checked && !token)"
             :aria-invalid="Boolean(errorKey)"
             :aria-describedby="errorKey ? 'reset-error reset-hint' : 'reset-hint'"
           />
@@ -111,11 +114,11 @@ async function submit() {
             :placeholder="t('login.passwordPlaceholder')"
             maxlength="72"
             required
-            :disabled="busy"
+            :disabled="busy || (checked && !token)"
             :aria-invalid="Boolean(errorKey)"
             :aria-describedby="errorKey ? 'reset-error' : undefined"
           />
-          <button class="button primary login-submit" type="submit" :disabled="busy">
+          <button class="button primary login-submit" type="submit" :disabled="busy || (checked && !token)">
             <span v-if="busy" class="spinner" aria-hidden="true"></span>
             {{ busy ? t('reset.busy') : t('reset.submit') }}
             <ArrowRight v-if="!busy" :size="17" aria-hidden="true" />

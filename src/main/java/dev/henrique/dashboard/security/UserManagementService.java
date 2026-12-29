@@ -50,9 +50,8 @@ public class UserManagementService {
     @Transactional
     public UserAccount create(String email, String password, UserRole role) {
         if (email == null || email.isBlank() || email.length() > 254 || !email.contains("@")
-                || password == null || password.getBytes(StandardCharsets.UTF_8).length < 12
-                || password.getBytes(StandardCharsets.UTF_8).length > 72 || role == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid email, role and 12–72 byte password required");
+                || !PasswordResetService.isStrongPassword(password) || role == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid email, role and strong 12-72 byte password required");
         }
         if (users.findByEmailIgnoreCase(email.trim()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User already exists");

@@ -296,7 +296,10 @@ describe('App', () => {
 
     await toggleBtn.trigger('click')
     await flushPromises()
-    await wrapper.get('#mobile-nav-drawer a[href="/swagger-ui.html"]').trigger('click')
+    const docsBtn = wrapper.findAll('#mobile-nav-drawer button.nav-item')
+      .find((b) => b.text().includes('Documentação da API'))
+    expect(docsBtn).toBeTruthy()
+    await docsBtn!.trigger('click')
     await flushPromises()
 
     await toggleBtn.trigger('click')

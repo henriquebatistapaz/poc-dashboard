@@ -47,6 +47,7 @@ final class RestJsonClient {
     }
 
     JsonNode get(URI uri, Map<String, String> headers) {
+        requireSameOrigin(uri);
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT)
                     .header("Accept", headers.getOrDefault("Accept", "application/json"))
@@ -58,8 +59,16 @@ final class RestJsonClient {
             });
             HttpResponse<InputStream> response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
+                if (response.statusCode() == 429) {
+                    // Sem retry imediato: quem chama agenda o próximo ciclo (backoff do chamador).
+                    throw new SourceAccessException("REST source rate limit reached; retry later.");
+                }
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
                     throw new SourceAccessException("REST source returned an unsuccessful response.");
+                }
+                String contentType = response.headers().firstValue("Content-Type").orElse("");
+                if (!contentType.toLowerCase(Locale.ROOT).contains("json")) {
+                    throw new SourceAccessException("REST source returned a non-JSON content type.");
                 }
                 byte[] compressedOrPlain = readBounded(body);
                 InputStream decoded = response.headers().firstValue("Content-Encoding")
@@ -80,6 +89,23 @@ final class RestJsonClient {
             if (exception instanceof SourceAccessException sourceAccessException) throw sourceAccessException;
             throw new SourceAccessException("REST source request failed.");
         }
+    }
+
+    // Defesa em profundidade: mesmo com endpoint fixo, a URL montada a partir da
+    // entrada nunca pode sair da origem oficial (scheme/host/porta) nem carregar
+    // credenciais ou fragmento.
+    private void requireSameOrigin(URI uri) {
+        if (uri == null || uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null
+                || !baseUri.getScheme().equalsIgnoreCase(uri.getScheme())
+                || !baseUri.getHost().equalsIgnoreCase(uri.getHost())
+                || effectivePort(baseUri) != effectivePort(uri)) {
+            throw new SourceAccessException("REST request must stay on the official endpoint origin.");
+        }
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() != -1) return uri.getPort();
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     private static boolean isOfficialHttps(URI uri) {

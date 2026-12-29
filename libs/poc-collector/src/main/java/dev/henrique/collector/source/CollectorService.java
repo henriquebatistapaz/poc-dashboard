@@ -16,7 +16,6 @@ public final class CollectorService {
                 new WikipediaCollector(), new GitLabCollector(), new LobstersCollector());
     }
 
-    /** Backward-compatible constructor used by existing library clients and focused tests. */
     public CollectorService(SourceRegistry registry, GoogleNewsCollector googleNews,
                             WordPressFeedCollector wordpress, MastodonCollector mastodon, LemmyCollector lemmy,
                             DevToCollector devTo, HackerNewsCollector hackerNews,
@@ -29,7 +28,7 @@ public final class CollectorService {
                             WordPressFeedCollector wordpress, MastodonCollector mastodon, LemmyCollector lemmy,
                             DevToCollector devTo, HackerNewsCollector hackerNews,
                             StackExchangeCollector stackExchange, GitHubCollector github, TabNewsCollector tabNews,
-                            WikipediaCollector wikipedia, GitLabCollector gitLab, LobstersCollector lobsters) {
+                            WikipediaCollector wikipedia, GitLabCollector gitlab, LobstersCollector lobsters) {
         this.registry = registry;
         collectors.put(CollectorSource.GOOGLE_NEWS, googleNews);
         collectors.put(CollectorSource.WORDPRESS, wordpress);
@@ -41,7 +40,7 @@ public final class CollectorService {
         collectors.put(CollectorSource.GITHUB, github);
         collectors.put(CollectorSource.TABNEWS, tabNews);
         collectors.put(CollectorSource.WIKIPEDIA, wikipedia);
-        collectors.put(CollectorSource.GITLAB, gitLab);
+        collectors.put(CollectorSource.GITLAB, gitlab);
         collectors.put(CollectorSource.LOBSTERS, lobsters);
     }
 

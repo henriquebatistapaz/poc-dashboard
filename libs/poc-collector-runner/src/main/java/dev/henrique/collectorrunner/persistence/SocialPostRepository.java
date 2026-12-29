@@ -11,23 +11,23 @@ import org.springframework.data.jpa.repository.Query;
 public interface SocialPostRepository extends JpaRepository<SocialPostEntity, Long> {
     boolean existsBySourceAndExternalId(String source, String externalId);
 
-    List<SocialPostEntity> findAllByOrderByPublishedAtDesc();
+    List<SocialPostEntity> findAllByOrderByPublishedAtDesc(Pageable pageable);
 
     @Query(value = """
             select p from SocialPostEntity p
              where (:source is null or lower(p.source) = lower(:source))
                and (:query is null or lower(coalesce(p.author, '')) like lower(concat('%', :query, '%'))
                     or lower(coalesce(p.text, '')) like lower(concat('%', :query, '%')))
-               and (cast(:from as Instant) is null or p.publishedAt >= :from)
-               and (cast(:to as Instant) is null or p.publishedAt <= :to)
+               and (:from is null or p.publishedAt >= :from)
+               and (:to is null or p.publishedAt <= :to)
             """,
             countQuery = """
             select count(p) from SocialPostEntity p
              where (:source is null or lower(p.source) = lower(:source))
                and (:query is null or lower(coalesce(p.author, '')) like lower(concat('%', :query, '%'))
                     or lower(coalesce(p.text, '')) like lower(concat('%', :query, '%')))
-               and (cast(:from as Instant) is null or p.publishedAt >= :from)
-               and (cast(:to as Instant) is null or p.publishedAt <= :to)
+               and (:from is null or p.publishedAt >= :from)
+               and (:to is null or p.publishedAt <= :to)
             """)
     Page<SocialPostEntity> search(@Param("source") String source, @Param("query") String query,
             @Param("from") Instant from, @Param("to") Instant to, Pageable pageable);

@@ -19,9 +19,9 @@ public final class SourceRegistry {
         register(CollectorSource.STACK_EXCHANGE, CapabilityStatus.AVAILABLE, "Uses the public Stack Exchange API for Stack Overflow.");
         register(CollectorSource.GITHUB, CapabilityStatus.AVAILABLE, "Uses the public GitHub repository search API.");
         register(CollectorSource.TABNEWS, CapabilityStatus.AVAILABLE, "Uses the public TabNews contents API.");
-        register(CollectorSource.WIKIPEDIA, CapabilityStatus.AVAILABLE, "Uses the public Wikipedia search API.");
-        register(CollectorSource.GITLAB, CapabilityStatus.AVAILABLE, "Uses the public GitLab projects API.");
-        register(CollectorSource.LOBSTERS, CapabilityStatus.AVAILABLE, "Uses the public Lobsters tag and hottest APIs.");
+        register(CollectorSource.WIKIPEDIA, CapabilityStatus.AVAILABLE, "Searches Wikipedia articles via the public Action API.");
+        register(CollectorSource.GITLAB, CapabilityStatus.AVAILABLE, "Searches public GitLab repositories via API v4.");
+        register(CollectorSource.LOBSTERS, CapabilityStatus.AVAILABLE, "Fetches posts and tags from Lobsters technical community.");
         register(CollectorSource.ISSUU, CapabilityStatus.UNAVAILABLE,
                 "Issuu's first-party API requires an account token and does not document public publication search; no public feed route is verified.");
     }
@@ -34,7 +34,7 @@ public final class SourceRegistry {
         return List.copyOf(capabilities.values());
     }
 
-    public void register(CollectorSource source, CapabilityStatus status, String reason) {
+    private void register(CollectorSource source, CapabilityStatus status, String reason) {
         capabilities.put(source, new SourceCapability(source, status, reason));
     }
 }

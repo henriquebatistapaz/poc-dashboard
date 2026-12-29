@@ -40,7 +40,7 @@ public final class MastodonSearchService {
                 .build());
     }
 
-    public MastodonSearchService(MastodonConfig config, HttpClient http) {
+    MastodonSearchService(MastodonConfig config, HttpClient http) {
         if (config == null) throw new IllegalArgumentException("Configuração Mastodon ausente.");
         this.config = config;
         this.http = http;
@@ -57,17 +57,15 @@ public final class MastodonSearchService {
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(REQUEST_TIMEOUT)
                 .header("Accept", "application/json")
+                .header("User-Agent", "poc-collector-oauth/1.0")
                 .header("Authorization", "Bearer " + config.accessToken())
                 .GET()
                 .build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            InputStream body = response.body();
-            try {
+            try (InputStream body = response.body()) {
                 checkStatus(response.statusCode());
                 return parse(readBounded(body));
-            } finally {
-                body.close();
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

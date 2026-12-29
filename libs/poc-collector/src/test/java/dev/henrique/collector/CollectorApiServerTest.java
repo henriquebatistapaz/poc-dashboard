@@ -9,11 +9,12 @@ import dev.henrique.collector.service.CollectorStateStore;
 import dev.henrique.collector.service.SecretBox;
 import dev.henrique.collector.source.CollectorService;
 import dev.henrique.collector.source.SourceRegistry;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Sem TCP: chama o handler direto com FakeExchange (mesmas asserções do teste com socket). */
 class CollectorApiServerTest {
     private static final String API_KEY = "test-api-key-that-is-longer-than-32-bytes";
     private static final byte[] ENCRYPTION_KEY = new byte[32];
@@ -27,48 +28,55 @@ class CollectorApiServerTest {
         var collector = new CollectorService(registry, null, null);
         var store = new CollectorStateStore(temporaryDirectory.resolve("collector.json"));
         var secretBox = new SecretBox(ENCRYPTION_KEY);
-        try (var api = new CollectorApiServer(collector, store, secretBox, API_KEY, 30)) {
-            FakeExchange health = call(api, "GET", "/health", null, false);
+        try (var api = new CollectorApiServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                collector, store, secretBox, API_KEY, 30)) {
+            api.start();
+            assertTrue(api.address().getPort() > 0);
+
+            // Handler exercitado em processo (FakeExchange), sem TCP: mesmas
+            // rotas/status/corpos das chamadas localhost anteriores.
+            FakeExchange health = FakeExchange.call(api, "GET", "/health", null, null);
             assertEquals(200, health.status);
             assertTrue(new ObjectMapper().readTree(health.bodyText()).path("status").asText().equals("UP"));
+            assertEquals("application/json; charset=utf-8",
+                    health.getResponseHeaders().getFirst("Content-Type"));
+            assertEquals("no-store", health.getResponseHeaders().getFirst("Cache-Control"));
 
-            FakeExchange openapi = call(api, "GET", "/openapi.json", null, false);
+            FakeExchange openapi = FakeExchange.call(api, "GET", "/openapi.json", null, null);
             assertEquals(200, openapi.status);
             assertTrue(new ObjectMapper().readTree(openapi.bodyText()).path("paths").has("/v1/feeds"));
 
-            FakeExchange unauthorized = call(api, "GET", "/v1/sources", null, false);
+            FakeExchange unauthorized = FakeExchange.call(api, "GET", "/v1/sources", null, null);
             assertEquals(401, unauthorized.status);
 
-            FakeExchange sources = call(api, "GET", "/v1/sources", null, true);
+            FakeExchange sources = authorized(api, "/v1/sources", "GET", null);
             assertEquals(200, sources.status);
             assertTrue(sources.bodyText().contains("\"source\":\"ISSUU\",\"status\":\"UNAVAILABLE\""));
 
-            FakeExchange created = call(api, "POST", "/v1/feeds",
-                    "{\"source\":\"WORDPRESS\",\"input\":\"https://example.org/feed/\",\"intervalSeconds\":3600}", true);
+            FakeExchange created = authorized(api, "/v1/feeds", "POST",
+                    "{\"source\":\"WORDPRESS\",\"input\":\"https://example.org/feed/\",\"intervalSeconds\":3600}");
             assertEquals(201, created.status);
             String id = new ObjectMapper().readTree(created.bodyText()).path("id").asText();
             assertFalse(id.isBlank());
             assertTrue(store.feeds().getFirst().encryptedInput().contains("https://") == false);
 
-            FakeExchange scheduled = call(api, "GET", "/v1/feeds", null, true);
+            FakeExchange scheduled = authorized(api, "/v1/feeds", "GET", null);
             assertEquals(200, scheduled.status);
             assertTrue(scheduled.bodyText().contains(id));
 
-            FakeExchange deleted = call(api, "DELETE", "/v1/feeds/" + id, null, true);
+            FakeExchange deleted = authorized(api, "/v1/feeds/" + id, "DELETE", null);
             assertEquals(204, deleted.status);
+            assertEquals(-1, deleted.responseLength);
             assertTrue(store.feeds().isEmpty());
 
-            FakeExchange disabledIssuu = call(api, "POST", "/v1/feeds",
-                    "{\"source\":\"ISSUU\",\"input\":\"https://example.org/feed/\"}", true);
+            FakeExchange disabledIssuu = authorized(api, "/v1/feeds", "POST",
+                    "{\"source\":\"ISSUU\",\"input\":\"https://example.org/feed/\"}");
             assertEquals(422, disabledIssuu.status);
         }
     }
 
-    private static FakeExchange call(CollectorApiServer api, String method, String path, String body,
-                                     boolean authorized) throws Exception {
-        var exchange = new FakeExchange(method, path, body);
-        if (authorized) exchange.header("Authorization", "Bearer " + API_KEY);
-        api.handle(exchange);
-        return exchange;
+    private static FakeExchange authorized(CollectorApiServer api, String path, String method, String body)
+            throws Exception {
+        return FakeExchange.call(api, method, path, "Bearer " + API_KEY, body);
     }
 }

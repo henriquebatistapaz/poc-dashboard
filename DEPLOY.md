@@ -158,3 +158,30 @@ log ou referrer; a tela limpa o token da barra de endereço ao carregar.
 Definir a senha troca o hash, incrementa `token_version` (JWTs antigos deixam
 de valer nos dois lados) e registra auditoria sem segredo (`auth_audit`).
 Política de senha: 12–72 bytes misturando pelo menos dois tipos de caractere.
+
+## Backup do D1 (2026-12-29, reforco do Henrique)
+
+- **Automatico frequente, Free:** oportunista no dispatcher (historico de
+  coletas/`scheduled`), no maximo 1x/dia — os 5 cron triggers do Free ja
+  estao usados, entao nao ha cron novo nem gasto de cota extra relevante
+  (1 leitura + 1 escrita no D1 por dia).
+- **Cifrado e sem segredo:** payload sem `password_hash`, `token_hash` nem
+  `encrypted_*`, cifrado com AES-GCM (`SCHEDULE_KEY`) em `backup_snapshot`
+  (migracao `0004`). Dump nunca vai para repo nem chat.
+- **Retencao em camadas:** diario 7 dias, semanal 4 semanas, mensal 6 meses,
+  poda automatica no ato do backup.
+- **Alerta sem spam:** falha gera 1 log estruturado `backup-failed` por
+  tentativa diaria (Workers Logs); `/v1/health` segue como checagem externa.
+- **Limite honesto:** a copia automatica fica no proprio D1 — protege contra
+  erro humano/migracao, nao contra perda do banco.
+- **Fora da Cloudflare (pronto, esperando a chave age dele):**
+  `cloudflare/scripts/backup-d1.mjs` exporta sem segredos pelo caminho Free;
+  depois, com a chave publica age do Henrique:
+  `age -r <chave-publica-age> -o backup.json.age backup.json` e
+  `rclone copy backup.json.age b2:<bucket>/poc-dashboard/` (B2 imutavel com
+  Object Lock) + `rclone copy backup.json.age hetzner:<storage-box>/poc-dashboard/`.
+  Passo que falta dele: fornecer a chave publica age e confirmar bucket/
+  storage box (nada contratado sem ele).
+- **Restauracao provada:** `cloudflare/scripts/restore-backup.mjs` restaura
+  num SQLite temporario conferindo contagens (teste automatico na suite do
+  Worker: backup -> decifra -> restaura -> contagens iguais).

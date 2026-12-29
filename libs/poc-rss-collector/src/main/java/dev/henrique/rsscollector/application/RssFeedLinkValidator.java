@@ -8,13 +8,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class RssFeedLinkValidator {
-    interface DnsResolver { InetAddress[] resolve(String host) throws Exception; }
-    private final DnsResolver resolver;
-    public RssFeedLinkValidator() { this(InetAddress::getAllByName); }
-    RssFeedLinkValidator(DnsResolver resolver) { this.resolver = resolver; }
 
     public boolean isValidFeedUrl(String value) {
-        if (value == null || value.isBlank()) {
+        if (value == null || value.isBlank() || value.length() > 2_048) {
             return false;
         }
         try {
@@ -25,7 +21,14 @@ public class RssFeedLinkValidator {
                     || uri.getFragment() != null) {
                 return false;
             }
-            if (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https")) {
+            // HTTPS-only no Dashboard (paridade Worker/PublicHttpsFeedUrlPolicy):
+            // http fora, porta só a padrão 443.
+            if (!scheme.equalsIgnoreCase("https")) {
+                return false;
+            }
+            int port = uri.getPort();
+            int defaultPort = 443;
+            if (port != -1 && port != defaultPort) {
                 return false;
             }
             return isPublicHost(host);
@@ -40,7 +43,7 @@ public class RssFeedLinkValidator {
         try {
             String host = new URI(value.trim()).getHost();
             if (isIpLiteral(host)) return isPublicAddress(InetAddress.getByName(host));
-            InetAddress[] addresses = resolver.resolve(host);
+            InetAddress[] addresses = InetAddress.getAllByName(host);
             if (addresses.length == 0) return false;
             for (InetAddress address : addresses) {
                 if (!isPublicAddress(address)) return false;
@@ -60,9 +63,12 @@ public class RssFeedLinkValidator {
         if (!isIpLiteral(normalized)) {
             return true;
         }
-        String literal = normalized.startsWith("[")
-                ? normalized.substring(1, normalized.length() - 1) : normalized;
-        return isPublicAddress(InetAddress.ofLiteral(literal));
+        try {
+            InetAddress address = InetAddress.getByName(normalized);
+            return isPublicAddress(address);
+        } catch (Exception exception) {
+            return false;
+        }
     }
 
     private boolean isPublicAddress(InetAddress address) {
@@ -75,18 +81,34 @@ public class RssFeedLinkValidator {
             int first = Byte.toUnsignedInt(bytes[0]);
             int second = Byte.toUnsignedInt(bytes[1]);
             int third = Byte.toUnsignedInt(bytes[2]);
-            // loopback/site-local/link-local/multicast já saíram no teste acima
-            return first != 0 && first < 240
+            return first != 0 && first != 10 && first != 127 && first < 224
                     && !(first == 100 && second >= 64 && second <= 127)
-                    && !(first == 192 && second == 0 && (third == 0 || third == 2))
+                    && !(first == 169 && second == 254)
+                    && !(first == 172 && second >= 16 && second <= 31)
+                    && !(first == 192 && second == 0)
+                    && !(first == 192 && second == 168)
                     && !(first == 192 && second == 88 && third == 99)
-                    && !(first == 198 && (second == 18 || second == 19));
+                    && !(first == 198 && (second == 18 || second == 19))
+                    && !(first == 198 && second == 51 && third == 100)
+                    && !(first == 203 && second == 0 && third == 113);
         }
-        boolean documentationRange = Byte.toUnsignedInt(bytes[0]) == 0x20
-                && Byte.toUnsignedInt(bytes[1]) == 0x01
-                && Byte.toUnsignedInt(bytes[2]) == 0x0d
-                && Byte.toUnsignedInt(bytes[3]) == 0xb8;
-        return (bytes[0] & 0xe0) == 0x20 && !documentationRange;
+        if (bytes.length == 16) {
+            // Mesmo critério do poc-collector: só unicast global 2000::/3,
+            // fora atribuição de protocolo, documentação, 6to4 e NAT64
+            // (64:ff9b::/96 cai fora do unicast global e embute IPv4 privado).
+            int first = Byte.toUnsignedInt(bytes[0]);
+            int second = Byte.toUnsignedInt(bytes[1]);
+            int third = Byte.toUnsignedInt(bytes[2]);
+            int fourth = Byte.toUnsignedInt(bytes[3]);
+            boolean globalUnicast = (first & 0xE0) == 0x20;
+            boolean protocolAssignment = first == 0x20 && second == 0x01 && (third & 0xFE) == 0;
+            boolean documentation = first == 0x20 && second == 0x01 && third == 0x0D && fourth == 0xB8;
+            boolean sixToFour = first == 0x20 && second == 0x02;
+            boolean documentationV2 = first == 0x3F && second == 0xFF && (third & 0xF0) == 0;
+            return globalUnicast && !protocolAssignment && !documentation && !sixToFour
+                    && !documentationV2;
+        }
+        return false;
     }
 
     private boolean isIpLiteral(String host) {
