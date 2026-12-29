@@ -46,6 +46,24 @@
     "unconfigured": "Login indisponível. Configure o administrador no serviço.",
     "expired": "Sua sessão expirou. Entre novamente para continuar."
   },
+  "reset": {
+    "kicker": "PRIMEIRO ACESSO",
+    "title": "Defina sua senha",
+    "headline": "Sua senha, do seu jeito.",
+    "story": "Este link é só seu, vale por 30 minutos e só pode ser usado uma vez.",
+    "subtitle": "Escolha a senha que você vai usar para entrar no seu workspace.",
+    "newPassword": "Nova senha",
+    "confirmPassword": "Repita a nova senha",
+    "hint": "Pelo menos 12 caracteres, misturando dois tipos: letras, números ou símbolos.",
+    "submit": "Definir senha",
+    "busy": "Definindo…",
+    "done": "Senha definida. Agora é só entrar com ela.",
+    "invalid": "Este link expirou ou já foi usado. Peça um novo link de acesso.",
+    "missingToken": "Este link está incompleto. Abra o link exatamente como chegou no seu e-mail.",
+    "weak": "Senha fraca: use pelo menos 12 caracteres misturando dois tipos (letras, números ou símbolos).",
+    "mismatch": "As duas senhas não são iguais. Confira e tente de novo.",
+    "backToLogin": "Voltar para entrar"
+  },
   "dashboard": {
     "workspace": "WORKSPACE",
     "contents": "Conteúdos",
@@ -214,7 +232,8 @@
     "visibilityPublic": "Público",
     "post": "Publicar post",
     "posting": "Publicando…",
-    "posted": "Post publicado:"  },
+    "posted": "Post publicado:"
+  },
   "errors": {
     "generic": "Não foi possível concluir. Tente novamente.",
     "0": "Não foi possível conectar à API. Confira se o serviço está em execução.",

@@ -753,3 +753,15 @@ describe('App', () => {
     window.history.replaceState({}, '', '/')
   })
 })
+
+describe('App reset route', () => {
+  it('renders reset password view on /definir-senha', async () => {
+    i18n.global.locale.value = 'pt-BR'
+    window.history.replaceState(null, '', '/definir-senha#token=abc')
+    const wrapper = mount(App, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.find('#reset-password').exists()).toBe(true)
+    expect(wrapper.find('form.login-form').exists()).toBe(true)
+    window.history.replaceState(null, '', '/')
+  })
+})

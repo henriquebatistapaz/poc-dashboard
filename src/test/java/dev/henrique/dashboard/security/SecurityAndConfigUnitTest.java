@@ -26,7 +26,7 @@ class SecurityAndConfigUnitTest {
         assertThat(key.getEncoded()).hasSize(32);
 
         assertThat(config.jwtEncoder(key)).isNotNull();
-        assertThat(config.jwtDecoder(key)).isNotNull();
+        assertThat(config.jwtDecoder(key, mock(dev.henrique.dashboard.repository.UserAccountRepository.class))).isNotNull();
     }
 
     @Test

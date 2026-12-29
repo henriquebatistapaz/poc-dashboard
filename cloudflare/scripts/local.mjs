@@ -1,13 +1,14 @@
 // Adapter D1 local sobre node:sqlite + servidor localhost p/ validar antes do deploy.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { handle, scheduled, hashPassword } from '../src/worker.mjs';
 
 export function makeDb(path=':memory:'){
   const sqlite = new DatabaseSync(path);
-  const migration = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
-  sqlite.exec(migration);
+  const migrationsDir = new URL('../migrations/', import.meta.url);
+  for(const name of readdirSync(migrationsDir).filter(n=>n.endsWith('.sql')).sort())
+    sqlite.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));
   const wrap = (sql, params=[]) => ({
     bind(...p){ return wrap(sql, p); },
     async first(){ return sqlite.prepare(sql).get(...params) ?? null; },
