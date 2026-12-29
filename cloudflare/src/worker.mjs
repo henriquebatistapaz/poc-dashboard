@@ -27,10 +27,10 @@ const hex = buf => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0'
 const unhex = s => Uint8Array.from(s.match(/../g).map(h=>parseInt(h,16)));
 export async function sha256Hex(text){ return hex(await crypto.subtle.digest('SHA-256', enc.encode(text))); }
 async function hmacKey(secret){ return crypto.subtle.importKey('raw', enc.encode(secret), {name:'HMAC', hash:'SHA-256'}, false, ['sign','verify']); }
-export async function signJwt(secret, email, role){
+export async function signJwt(secret, email, role, tokenVersion=0){
   const now = Math.floor(Date.now()/1000);
   const head = b64urlText(JSON.stringify({alg:'HS256',typ:'JWT'}));
-  const body = b64urlText(JSON.stringify({iss:'poc-dashboard', sub:email, scope:SCOPES[role], iat:now, exp:now+900}));
+  const body = b64urlText(JSON.stringify({iss:'poc-dashboard', sub:email, scope:SCOPES[role], tv:tokenVersion, iat:now, exp:now+900}));
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(`${head}.${body}`));
   return `${head}.${body}.${b64url(sig)}`;
 }
@@ -89,6 +89,9 @@ async function auth(request, env, scope){
   if(header.startsWith('Bearer ') && env.JWT_SECRET){
     const payload = await verifyJwt(env.JWT_SECRET, header.slice(7));
     if(payload){
+      // Redefinir a senha incrementa token_version e invalida JWTs antigos.
+      const user = await db(env).prepare('SELECT enabled, token_version FROM user_account WHERE email=?').bind(payload.sub).first();
+      if(user && (!user.enabled || (user.token_version||0)!==(payload.tv||0))) return {error:401};
       if(scope && !(payload.scope||'').split(' ').includes(scope)) return {error:403};
       return {email:payload.sub, scopes:(payload.scope||'').split(' ')};
     }
@@ -286,6 +289,83 @@ async function executeRun(env, runId, fetchImpl=fetch){
   }
 }
 
+
+// ---- Primeiro acesso / redefinicao de senha (espelho de PasswordResetService) ----
+// Token aleatorio forte, so o hash SHA-256 gravado, 30 min, uso unico; pedir um
+// novo invalida os anteriores. Resposta do pedido publico e sempre generica.
+// O link vai no fragmento (#token=) p/ nunca chegar ao servidor/log/referrer.
+export const RESET_TTL_MS = 30*60*1000;
+export function isStrongPassword(password){
+  const bytes = enc.encode(String(password ?? '')).length;
+  if(bytes < 12 || bytes > 72) return false;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r=>r.test(password)).length;
+  return classes >= 2;
+}
+async function audit(env, event, email){
+  await db(env).prepare('INSERT INTO auth_audit(event,email,created_at) VALUES (?,?,?)').bind(event, email, nowIso()).run();
+}
+async function createResetToken(env, user){
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = new Date(Date.now()+RESET_TTL_MS).toISOString();
+  await db(env).batch([
+    db(env).prepare('UPDATE password_reset_token SET used_at=? WHERE user_id=? AND used_at IS NULL').bind(nowIso(), user.id),
+    db(env).prepare('INSERT INTO password_reset_token(user_id,token_hash,created_at,expires_at) VALUES (?,?,?,?)')
+      .bind(user.id, await sha256Hex(token), nowIso(), expiresAt)]);
+  await audit(env, 'password-reset.requested', user.email);
+  return {token, expiresAt};
+}
+const resetGeneric = () => json({status:'accepted',
+  message:'If an account exists for this email, a password reset link will be sent.'}, 202);
+async function handlePasswordReset(request, env, url){
+  const path = url.pathname;
+  if(path==='/v1/auth/password-reset/request' && request.method==='POST'){
+    const {body} = await readJson(request);
+    const email = String(body?.email||'').trim().toLowerCase().slice(0,254);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if(!email.includes('@')) return resetGeneric();
+    const since = new Date(Date.now()-3600000).toISOString();
+    const attempts = await db(env).prepare(
+      'SELECT SUM(CASE WHEN email=? THEN 1 ELSE 0 END) AS by_email, SUM(CASE WHEN ip=? THEN 1 ELSE 0 END) AS by_ip FROM password_reset_attempt WHERE created_at>=? AND (email=? OR ip=?)')
+      .bind(email, ip, since, email, ip).first();
+    await db(env).prepare('INSERT INTO password_reset_attempt(email,ip,created_at) VALUES (?,?,?)').bind(email, ip, nowIso()).run();
+    // Rate limit silencioso: resposta identica, so nao gera token novo.
+    if((attempts?.by_email||0) >= 3 || (attempts?.by_ip||0) >= 10) return resetGeneric();
+    const user = await db(env).prepare('SELECT id,email FROM user_account WHERE email=? COLLATE NOCASE AND enabled=1').bind(email).first();
+    if(user) await createResetToken(env, user);
+    return resetGeneric();
+  }
+  if(path==='/v1/auth/password-reset/confirm' && request.method==='POST'){
+    const {body, error} = await readJson(request); if(error) return err(error,'bad-request');
+    const token = String(body.token||''), newPassword = String(body.newPassword||'');
+    if(!isStrongPassword(newPassword)) return err(400,'weak-password');
+    if(!token || token.length>200) return err(400,'invalid-or-expired-token');
+    const row = await db(env).prepare(
+      `SELECT t.id AS token_id, t.expires_at, t.used_at, u.id AS user_id, u.email, u.enabled
+       FROM password_reset_token t JOIN user_account u ON u.id=t.user_id WHERE t.token_hash=?`)
+      .bind(await sha256Hex(token)).first();
+    if(!row || row.used_at || row.expires_at<=nowIso() || !row.enabled) return err(400,'invalid-or-expired-token');
+    await db(env).batch([
+      db(env).prepare('UPDATE user_account SET password_hash=?, token_version=token_version+1 WHERE id=?')
+        .bind(await hashPassword(newPassword), row.user_id),
+      db(env).prepare('UPDATE password_reset_token SET used_at=? WHERE user_id=? AND used_at IS NULL').bind(nowIso(), row.user_id),
+      db(env).prepare('DELETE FROM login_attempt WHERE email=?').bind(row.email)]);
+    await audit(env, 'password-reset.confirmed', row.email);
+    return json({status:'password-updated'});
+  }
+  if(path==='/v1/admin/password-reset-link' && request.method==='POST'){
+    // Interno/autenticado: quem entrega o link e o canal do admin (e-mail),
+    // nunca a resposta do pedido publico.
+    const a = await auth(request, env, 'admin:users'); if(a.error) return err(a.error,'unauthorized');
+    const {body, error} = await readJson(request); if(error) return err(error,'bad-request');
+    const email = String(body.email||'').trim();
+    const user = email && await db(env).prepare('SELECT id,email FROM user_account WHERE email=? COLLATE NOCASE AND enabled=1').bind(email).first();
+    if(!user) return err(404,'not-found');
+    const {token, expiresAt} = await createResetToken(env, user);
+    return json({resetUrl:`${url.origin}/definir-senha#token=${token}`, expiresAt}, 201);
+  }
+  return null;
+}
+
 // ---- Mastodon OAuth (espelho de MastodonIntegrationService) ----
 function mastodonAllowed(env, instance){
   const allowed = (env.MASTODON_ALLOWED_INSTANCES || 'https://mastodon.social').split(',').map(s=>s.trim());
@@ -389,7 +469,7 @@ async function handleMastodon(request, env, url, fetchImpl){
 }
 // ---- OpenAPI / Swagger (publico, como no Java) ----
 const OPENAPI = {openapi:'3.0.0', info:{title:'poc-dashboard', version:'0.1.0'},
-  paths:{'/v1/auth/login':{post:{summary:'Login'}},'/v1/collections':{post:{summary:'Coletar'},get:{summary:'Historico'}},
+  paths:{'/v1/auth/login':{post:{summary:'Login'}},'/v1/auth/password-reset/request':{post:{summary:'Pedir redefinicao de senha (resposta generica)'}},'/v1/auth/password-reset/confirm':{post:{summary:'Definir nova senha com token'}},'/v1/admin/password-reset-link':{post:{summary:'Gerar link de primeiro acesso (admin)'}},'/v1/collections':{post:{summary:'Coletar'},get:{summary:'Historico'}},
   '/v1/collections/schedules':{post:{summary:'Agendar coleta'}},'/v1/collections/{id}':{get:{summary:'Run'}},
   '/v1/items':{get:{summary:'Itens'}},'/v1/items/{id}':{get:{summary:'Item'},delete:{summary:'Remover item'}},
   '/v1/admin/users':{get:{summary:'Usuarios'},post:{summary:'Criar usuario'}},
@@ -409,6 +489,10 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
     if(path==='/v3/api-docs' || path.startsWith('/v3/api-docs/')) return json(OPENAPI);
     if(path==='/swagger-ui.html' || path.startsWith('/swagger-ui/'))
       return new Response(SWAGGER_HTML,{headers:{'Content-Type':'text/html; charset=utf-8',...SEC_HEADERS}});
+    if(path.startsWith('/v1/auth/password-reset/') || path==='/v1/admin/password-reset-link'){
+      const reset = await handlePasswordReset(request, env, url);
+      if(reset) return reset;
+    }
     if(path.startsWith('/v1/integrations/mastodon/')) return await handleMastodon(request, env, url, fetchImpl);
     if(path==='/v1/auth/login' && method==='POST'){
       const {body, error} = await readJson(request); if(error) return err(error,'bad-request');
@@ -432,7 +516,7 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
         return anyUser ? err(401,'invalid-credentials') : err(503,'login-not-configured');
       }
       await db(env).prepare('DELETE FROM login_attempt WHERE email=? AND ip=?').bind(email,ip).run();
-      return json({accessToken:await signJwt(env.JWT_SECRET, user.email, user.role), tokenType:'Bearer', expiresIn:900});
+      return json({accessToken:await signJwt(env.JWT_SECRET, user.email, user.role, user.token_version||0), tokenType:'Bearer', expiresIn:900});
     }
     if(path==='/v1/items' && method==='GET'){
       const a = await auth(request, env, 'items:read'); if(a.error) return err(a.error,'unauthorized');
@@ -565,6 +649,9 @@ export async function scheduled(env, fetchImpl=fetch){
     .bind(nowIso()).all();
   for(const row of (due.results||[])) await executeRun(env, row.id, fetchImpl);
   await db(env).prepare('DELETE FROM mastodon_oauth_state WHERE expires_at<?').bind(nowIso()).run();
+  await db(env).prepare('DELETE FROM password_reset_token WHERE expires_at<?').bind(nowIso()).run();
+  await db(env).prepare('DELETE FROM password_reset_attempt WHERE created_at<?')
+    .bind(new Date(Date.now()-86400000).toISOString()).run();
 }
 export default {
   fetch(request, env, ctx){ return handle(request, env, ctx); },

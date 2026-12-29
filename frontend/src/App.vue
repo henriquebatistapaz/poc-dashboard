@@ -23,6 +23,7 @@ import {
   X,
 } from '@lucide/vue'
 import LoginView from './components/LoginView.vue'
+import ResetPasswordView from './components/ResetPasswordView.vue'
 import CollectionPanel from './components/CollectionPanel.vue'
 import MastodonConnection from './components/MastodonConnection.vue'
 import LanguagePicker from './components/LanguagePicker.vue'
@@ -35,6 +36,7 @@ import { displayDate, hostLabel, sourceLabel } from './lib/format'
 import type { CollectionRun, CollectionSource, Filters, Item, ItemPage, LoginResponse } from './types'
 
 const { t, n } = useI18n()
+const resetView = window.location.pathname === '/definir-senha'
 const token = ref('')
 const email = ref('')
 const loginBusy = ref(false)
@@ -354,8 +356,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <ResetPasswordView v-if="resetView" />
   <LoginView
-    v-if="!token"
+    v-else-if="!token"
     :busy="loginBusy"
     :error="loginErrorKey ? t(loginErrorKey) : loginFailure ? errorMessage(loginFailure) : ''"
     @login="login"

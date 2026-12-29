@@ -46,6 +46,24 @@
     "unconfigured": "Sign-in is unavailable. Configure the administrator in the service.",
     "expired": "Your session expired. Sign in again to continue."
   },
+  "reset": {
+    "kicker": "FIRST ACCESS",
+    "title": "Set your password",
+    "headline": "Your password, your way.",
+    "story": "This link is yours alone, valid for 30 minutes and single-use.",
+    "subtitle": "Choose the password you will use to sign in to your workspace.",
+    "newPassword": "New password",
+    "confirmPassword": "Repeat the new password",
+    "hint": "At least 12 characters, mixing two kinds: letters, numbers or symbols.",
+    "submit": "Set password",
+    "busy": "Setting…",
+    "done": "Password set. Now just sign in with it.",
+    "invalid": "This link expired or was already used. Request a new access link.",
+    "missingToken": "This link is incomplete. Open the link exactly as it arrived in your email.",
+    "weak": "Weak password: use at least 12 characters mixing two kinds (letters, numbers or symbols).",
+    "mismatch": "The two passwords do not match. Check and try again.",
+    "backToLogin": "Back to sign in"
+  },
   "dashboard": {
     "workspace": "WORKSPACE",
     "contents": "Content",
@@ -214,7 +232,8 @@
     "visibilityPublic": "Public",
     "post": "Publish post",
     "posting": "Publishing…",
-    "posted": "Post published:"  },
+    "posted": "Post published:"
+  },
   "errors": {
     "generic": "Unable to complete the request. Try again.",
     "0": "Could not connect to the API. Check that the service is running.",

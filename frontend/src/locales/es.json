@@ -46,6 +46,24 @@
     "unconfigured": "Inicio de sesión no disponible. Configura el administrador en el servicio.",
     "expired": "Tu sesión ha caducado. Vuelve a entrar para continuar."
   },
+  "reset": {
+    "kicker": "PRIMER ACCESO",
+    "title": "Define tu contraseña",
+    "headline": "Tu contraseña, a tu manera.",
+    "story": "Este enlace es solo tuyo, vale por 30 minutos y se usa una sola vez.",
+    "subtitle": "Elige la contraseña que usarás para entrar a tu workspace.",
+    "newPassword": "Nueva contraseña",
+    "confirmPassword": "Repite la nueva contraseña",
+    "hint": "Al menos 12 caracteres, mezclando dos tipos: letras, números o símbolos.",
+    "submit": "Definir contraseña",
+    "busy": "Definiendo…",
+    "done": "Contraseña definida. Ahora solo entra con ella.",
+    "invalid": "Este enlace venció o ya fue usado. Pide un nuevo enlace de acceso.",
+    "missingToken": "Este enlace está incompleto. Abre el enlace tal como llegó a tu correo.",
+    "weak": "Contraseña débil: usa al menos 12 caracteres mezclando dos tipos (letras, números o símbolos).",
+    "mismatch": "Las dos contraseñas no coinciden. Revisa e inténtalo de nuevo.",
+    "backToLogin": "Volver a entrar"
+  },
   "dashboard": {
     "workspace": "ESPACIO DE TRABAJO",
     "contents": "Contenido",
@@ -214,7 +232,8 @@
     "visibilityPublic": "Público",
     "post": "Publicar",
     "posting": "Publicando…",
-    "posted": "Publicación publicada:"  },
+    "posted": "Publicación publicada:"
+  },
   "errors": {
     "generic": "No se pudo completar la solicitud. Inténtalo de nuevo.",
     "0": "No se pudo conectar con la API. Comprueba que el servicio esté en ejecución.",

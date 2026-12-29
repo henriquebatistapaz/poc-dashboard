@@ -42,7 +42,7 @@ public class AdminLoginService {
                 ? "items:read items:delete collections:write admin:users"
                 : "items:read collections:write";
         var claims = JwtClaimsSet.builder().issuer(JwtConfiguration.ISSUER).subject(user.getEmail())
-                .issuedAt(now).expiresAt(now.plusSeconds(900)).claim("scope", scopes).build();
+                .issuedAt(now).expiresAt(now.plusSeconds(900)).claim("scope", scopes).claim("tv", user.getTokenVersion()).build();
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
         return new LoginResponse(token, "Bearer", 900);
     }

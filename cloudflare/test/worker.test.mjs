@@ -102,3 +102,57 @@ test('senha pbkdf2 roundtrip', async () => {
   assert.equal(await verifyPassword('segredo-teste-123', h), true);
   assert.equal(await verifyPassword('outra', h), false);
 });
+
+test('redefinicao de senha: generico, uso unico, expira, invalida JWT antigo', async () => {
+  const env = await makeEnv(); const oldToken = await login(env);
+  const generic = async email => {
+    const res = await handle(jsonReq('/v1/auth/password-reset/request',{email}), env);
+    assert.equal(res.status, 202); return res.json();
+  };
+  const known = await generic('admin@localhost.test');
+  const unknown = await generic('ninguem@example.com');
+  const invalid = await generic('sem-arroba');
+  assert.deepEqual(known, unknown); assert.deepEqual(known, invalid);
+  // Pedido publico nunca devolve token; link so pelo endpoint admin autenticado.
+  assert.equal((await handle(jsonReq('/v1/admin/password-reset-link',{email:'admin@localhost.test'}), env)).status, 401);
+  const linkRes = await handle(jsonReq('/v1/admin/password-reset-link',{email:'admin@localhost.test'}, oldToken), env);
+  assert.equal(linkRes.status, 201);
+  const {resetUrl, expiresAt} = await linkRes.json();
+  assert.match(resetUrl, /\/definir-senha#token=/);
+  assert.ok(new Date(expiresAt) - Date.now() <= 30*60*1000);
+  const token = resetUrl.split('#token=')[1];
+  const stored = env.DB._sqlite.prepare('SELECT token_hash FROM password_reset_token WHERE used_at IS NULL').get();
+  assert.notEqual(stored.token_hash, token); assert.equal(stored.token_hash.length, 64);
+  // Senha fraca nao consome o token; token errado falha generico.
+  assert.equal((await handle(jsonReq('/v1/auth/password-reset/confirm',{token,newPassword:'curta'}), env)).status, 400);
+  assert.equal((await handle(jsonReq('/v1/auth/password-reset/confirm',{token:'errado',newPassword:'Nova-Senha-Forte-1'}), env)).status, 400);
+  const confirm = await handle(jsonReq('/v1/auth/password-reset/confirm',{token,newPassword:'Nova-Senha-Forte-1'}), env);
+  assert.equal(confirm.status, 200);
+  // Uso unico + JWT antigo invalidado + senha antiga nao entra, nova entra.
+  assert.equal((await handle(jsonReq('/v1/auth/password-reset/confirm',{token,newPassword:'Outra-Senha-Forte-2'}), env)).status, 400);
+  assert.equal((await handle(req('/v1/items',{headers:{Authorization:`Bearer ${oldToken}`}}), env)).status, 401);
+  assert.equal((await handle(jsonReq('/v1/auth/login',{email:'admin@localhost.test',password:'local-admin-password'}), env)).status, 401);
+  const relogin = await handle(jsonReq('/v1/auth/login',{email:'admin@localhost.test',password:'Nova-Senha-Forte-1'}), env);
+  assert.equal(relogin.status, 200);
+  const audit = env.DB._sqlite.prepare("SELECT event FROM auth_audit ORDER BY id").all().map(r=>r.event);
+  assert.ok(audit.includes('password-reset.requested') && audit.includes('password-reset.confirmed'));
+});
+test('redefinicao: novo pedido invalida anterior, expirado falha, rate limit silencioso', async () => {
+  const env = await makeEnv(); const admin = await login(env);
+  const link = async () => (await (await handle(jsonReq('/v1/admin/password-reset-link',{email:'admin@localhost.test'}, admin), env)).json()).resetUrl.split('#token=')[1];
+  const first = await link(); const second = await link();
+  assert.equal((await handle(jsonReq('/v1/auth/password-reset/confirm',{token:first,newPassword:'Nova-Senha-Forte-1'}), env)).status, 400);
+  env.DB._sqlite.prepare("UPDATE password_reset_token SET expires_at=datetime('now','-1 minute') WHERE used_at IS NULL").run();
+  assert.equal((await handle(jsonReq('/v1/auth/password-reset/confirm',{token:second,newPassword:'Nova-Senha-Forte-1'}), env)).status, 400);
+  for(let i=0;i<5;i++){
+    const res = await handle(jsonReq('/v1/auth/password-reset/request',{email:'admin@localhost.test'}), env);
+    assert.equal(res.status, 202);
+  }
+  const active = env.DB._sqlite.prepare('SELECT COUNT(*) AS n FROM password_reset_token WHERE used_at IS NULL').get().n;
+  assert.ok(active <= 3, `rate limit: ${active} tokens ativos`);
+  assert.equal((await handle(jsonReq('/v1/admin/password-reset-link',{email:'ninguem@example.com'}, admin), env)).status, 404);
+});
+test('redefinicao: metodo errado cai em 404', async () => {
+  const env = await makeEnv();
+  assert.equal((await handle(req('/v1/auth/password-reset/request'), env)).status, 404);
+});
