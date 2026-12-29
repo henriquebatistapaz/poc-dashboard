@@ -36,12 +36,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 // Polls a background run with bounded backoff; cancellation releases the token and stops pending waits.
 export async function waitForRun(id: number, token: string, signal?: AbortSignal,
-                                 intervalMs = 500, maxAttempts = 120): Promise<CollectionRun> {
+                                 intervalMs = 2000, maxAttempts = 60): Promise<CollectionRun> {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const run = await request<CollectionRun>(`/v1/collections/${id}`, token, undefined, signal)
     if (run.status === 'SUCCEEDED') return run
     if (run.status === 'FAILED') throw new ApiError(502)
-    await sleep(Math.min(intervalMs * (2 ** Math.floor(attempt / 3)), 3000), signal)
+    await sleep(Math.min(intervalMs * (2 ** Math.floor(attempt / 3)), 10000), signal)
   }
   throw new ApiError(504)
 }
