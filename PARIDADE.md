@@ -19,7 +19,7 @@ do Java/Spring + `libs/` + Postgres, que seguem intactos no repo e no histórico
 | `api/AuthController` + `security/*` (JWT HS256 900s, scopes, X-API-Key) | login/JWT/scopes/API key + lockout 5 falhas/15min | espelhado (+lockout) |
 | Senha BCrypt | PBKDF2-SHA256 100k via WebCrypto | divergência declarada: CPU do Free (10ms) não comporta BCrypt/600k |
 | `api/ItemController` (lista/filtro/página/detalhe/delete+auditoria) | idem + ETag/304 | espelhado |
-| `api/CollectionController` (coleta async, histórico, agendamento) | idem, async via `waitUntil`, agendamento via cron `*/5` | espelhado |
+| `api/CollectionController` (coleta async, histórico, agendamento) | idem, async via `waitUntil`, agendamento via dispatcher oportunista (cron sem slot no Free) | espelhado |
 | `api/UserAdminController` | idem | espelhado |
 | `api/MastodonIntegrationController` + `libs/poc-collector-oauth` | connect/callback/connection/search/post, AES-GCM | espelhado |
 | `libs/poc-collector` + `poc-rss-collector` + `poc-collector-runner` (15 fontes + ISSUU off) | `collect()` com as mesmas fontes/URLs/limites | espelhado |
@@ -38,7 +38,9 @@ do Java/Spring + `libs/` + Postgres, que seguem intactos no repo e no histórico
   de assets), o fallback embute os assets no Worker — aí cada arquivo conta
   1 request, mitigado por `Cache-Control: immutable` nos arquivos com hash.
 - Sem refresh automático; polling de coleta 2s→10s e para ao concluir/sair.
-- Cron enxuto `*/5 * * * *` só p/ agendamentos criados pelo usuário (288/dia).
+- Cron: a conta já usa os 5 triggers do Free (provado no deploy, erro 10072);
+  agendamentos rodam via dispatcher oportunista quando o painel consulta o
+  histórico — sem gastar request extra. Se liberar slot, `*/5 * * * *`.
 - Listas paginadas, ETag/304, índices D1, queries em lote, coleta com teto
   1000 itens/1–2MB/timeout 10s.
 - Estimativa honesta por uso (sem medição inventada): abrir painel logado

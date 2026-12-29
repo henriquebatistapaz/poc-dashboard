@@ -501,6 +501,9 @@ export async function handle(request, env, ctx={waitUntil(){}}, fetchImpl=fetch)
     }
     if(path==='/v1/collections' && method==='GET'){
       const a = await auth(request, env, 'collections:write'); if(a.error) return err(a.error,'unauthorized');
+      // Dispatcher oportunista: conta Free ja usa os 5 cron triggers; agendados
+      // vencidos rodam quando o painel consulta o historico (declarado em PARIDADE.md).
+      ctx.waitUntil(scheduled(env, fetchImpl));
       const page=clampPage(url.searchParams.get('page')), size=clampSize(url.searchParams.get('size'));
       const rows = await db(env).prepare('SELECT * FROM collection_run ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?').bind(size,page*size).all();
       return json(await Promise.all((rows.results||[]).map(r=>runOut(env,r))));
