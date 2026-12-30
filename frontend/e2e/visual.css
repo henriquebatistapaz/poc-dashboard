@@ -1,0 +1,4 @@
+/* Só nas capturas: o WebKit mostra a data e a hora reais no campo vazio, e a imagem mudaria a cada dia. */
+input[type='datetime-local']::-webkit-datetime-edit {
+  opacity: 0 !important;
+}

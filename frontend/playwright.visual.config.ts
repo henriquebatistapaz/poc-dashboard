@@ -12,11 +12,14 @@ export default defineConfig({
     toHaveScreenshot: {
       threshold: 0.2,
       maxDiffPixelRatio: 0.001,
+      stylePath: './e2e/visual.css',
     },
   },
   use: {
     baseURL: BASE_URL,
     locale: 'pt-BR',
+    // Sem fuso fixo, as horas da tela mudam entre o Mac e o CI (UTC).
+    timezoneId: 'America/Sao_Paulo',
     // O service worker responderia no lugar das rotas simuladas (page.route).
     serviceWorkers: 'block',
     trace: 'retain-on-failure',

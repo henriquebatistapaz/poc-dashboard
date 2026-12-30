@@ -2,8 +2,17 @@
 
 Decisão do Henrique (2026-12-26): **Cloudflare é o padrão** de deploy; o provedor
 anterior está fora. Vercel só onde já está ou fizer sentido — não é o caminho
-deste projeto. Esta doc descreve o alvo; **nenhum deploy novo foi feito** a
-partir dela, e nenhuma URL de produção está confirmada aqui.
+deste projeto.
+
+> Estado (2026-12-29/30): **publicado na Cloudflare Free** em
+> `https://poc-dashboard.h7.app.br/` — Worker + D1 + static assets
+> (`run_worker_first` só para a API; estático não invoca Worker), rota +
+> registro A sem AAAA (sem custom domain). Login, coleta real e fluxo de
+> definir senha provados no ar; conferência enxuta refeita em 2026-12-30
+> (home 200 com headers/noindex, `/v1/collections` sem auth 401).
+> Deploy só do commitado na `main`, com solicitação do Henrique para a
+> entrega. A versão Java/Postgres segue intacta no repo, em paridade
+> (`PARIDADE.md`), sem hospedagem própria decidida.
 
 Build Java: OpenJDK 27.0.1.0.3, Spring Boot 4.1.2 e Maven 3.9 ou superior.
 
@@ -13,7 +22,7 @@ Dois ambientes: **develop** (branch `develop`) e **production** (branch `main`).
 
 | Peça | Onde roda | Estado |
 |---|---|---|
-| Front (`frontend/`, Vue + Vite) | Cloudflare Pages (ou Workers com static assets) — build estático | Alvo definido; publicação [PENDENTE] |
+| Front (`frontend/`, Vue + Vite) | Worker com static assets (`cloudflare/`) | Publicado em `poc-dashboard.h7.app.br` |
 | API Java (Spring Boot, raiz do repo) + coletores (`libs/`) | Não roda em Pages/Workers (é JVM) | Hospedagem [PENDENTE decisão do Henrique] |
 | Postgres | Junto da decisão da API | [PENDENTE decisão do Henrique] |
 
@@ -26,9 +35,9 @@ Dois ambientes: **develop** (branch `develop`) e **production** (branch `main`).
 - O front chama a API na mesma origem: `/v1/*`, `/swagger-ui` e
   `/v3/api-docs` precisam ser encaminhados para a API. Hoje quem faz isso é o
   nginx (`frontend/nginx.conf`, variável `API_UPSTREAM`); no Pages/Workers o
-  equivalente (proxy via Pages Functions, `_redirects` ou Worker na frente)
-  é [PENDENTE implementar junto da decisão de hospedagem da API] — sem isso,
-  login e chamadas à API não funcionam no front publicado.
+  equivalente é o próprio Worker em `cloudflare/` (mesma origem,
+  `run_worker_first` só `/v1/*`, `/v3/*`, `/swagger-ui*`) — implementado e
+  no ar; login e chamadas à API funcionam no front publicado.
 - DNS/rota/custom domain no `h7.app.br` entram na Cloudflare antes do
   conteúdo, para o nome propagar enquanto o deploy não sai.
 
@@ -65,6 +74,13 @@ O código das bibliotecas privadas (`poc-collector`, `poc-rss-collector`, `poc-c
 
 ```bash
 scripts/sync-libs.sh
+```
+
+`libs/` é cópia: ajuste feito só ali se perde na próxima sincronização. Para conferir se alguma cópia mudou (sem rede) e se a `main` da origem andou:
+
+```bash
+scripts/verificar-libs.sh
+scripts/verificar-libs.sh --remoto
 ```
 
 ## Publicação

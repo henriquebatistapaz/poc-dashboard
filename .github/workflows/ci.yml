@@ -52,6 +52,10 @@ jobs:
           distribution: temurin
           java-version: '27'
           cache: maven
+      - name: Conferir se libs/ continua igual a origem
+        run: |
+          ./scripts/testar-verificar-libs.sh
+          ./scripts/verificar-libs.sh
       - name: Instalar bibliotecas locais (libs/)
         run: |
           for repo in poc-collector poc-rss-collector poc-collector-runner poc-collector-oauth; do
@@ -143,6 +147,8 @@ jobs:
     needs: [changes, frontend-quality]
     if: needs.changes.outputs.frontend_changed == 'true'
     runs-on: ubuntu-latest
+    # Mesma imagem de scripts/visual-linux.sh: as fontes mudam os pixels. Atualizar junto com o @playwright/test.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     defaults:
       run:
         working-directory: frontend
@@ -153,10 +159,8 @@ jobs:
           node-version: '22.13'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Instalar dependencias e navegadores
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium webkit
+      - name: Instalar dependencias
+        run: npm ci
       - name: Build
         run: npm run build
       - name: Comparar snapshots visuais
