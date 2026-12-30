@@ -67,6 +67,13 @@ O código das bibliotecas privadas (`poc-collector`, `poc-rss-collector`, `poc-c
 scripts/sync-libs.sh
 ```
 
+`libs/` é cópia: ajuste feito só ali se perde na próxima sincronização. Para conferir se alguma cópia mudou (sem rede) e se a `main` da origem andou:
+
+```bash
+scripts/verificar-libs.sh
+scripts/verificar-libs.sh --remoto
+```
+
 ## Publicação
 
 [PENDENTE] — sem passo a passo fechado até a decisão da API/Postgres. Regras
