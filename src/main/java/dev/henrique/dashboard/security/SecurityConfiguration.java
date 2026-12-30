@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.filter.OncePerRequestFilter;
 import dev.henrique.dashboard.domain.UserRole;
 import dev.henrique.dashboard.repository.UserAccountRepository;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
@@ -29,17 +30,8 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain security(HttpSecurity http, @Value("${dashboard.api-key:}") String apiKey, JwtDecoder jwtDecoder, UserAccountRepository users) throws Exception {
         var filter = apiKeyFilter(apiKey);
-        // Scope vem do papel ATUAL no banco, nunca do claim do token (Worker idem).
         var jwtConverter = new JwtAuthenticationConverter();
-        jwtConverter.setJwtGrantedAuthoritiesConverter(jwt -> users
-                .findByEmailIgnoreCase(jwt.getSubject() == null ? "" : jwt.getSubject())
-                .filter(u -> u.isEnabled())
-                .map(u -> (u.getRole() == UserRole.ADMIN
-                        ? java.util.List.of("items:read", "items:delete", "collections:write", "admin:users")
-                        : java.util.List.of("items:read", "collections:write")).stream()
-                        .map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope))
-                        .collect(java.util.stream.Collectors.toList()))
-                .orElseGet(java.util.List::of));
+        jwtConverter.setJwtGrantedAuthoritiesConverter(jwt -> currentAuthorities(jwt.getSubject(), users));
         return http.csrf(csrf -> csrf.disable())
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(
@@ -47,7 +39,7 @@ public class SecurityConfiguration {
                         .frameOptions(frame -> frame.deny())
                         .referrerPolicy(referrer -> referrer.policy(
                                 org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
-                        .permissionsPolicy(permissions -> permissions.policy("camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+                        .permissionsPolicyHeader(permissions -> permissions.policy("camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
                         .addHeaderWriter(new org.springframework.security.web.header.writers.StaticHeadersWriter(
                                 "Cross-Origin-Opener-Policy", "same-origin"))
                         .addHeaderWriter(new org.springframework.security.web.header.writers.StaticHeadersWriter(
@@ -78,6 +70,18 @@ public class SecurityConfiguration {
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(bodySizeFilter(), UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    /** Scope vem do papel ATUAL no banco, nunca do claim do token (Worker idem). */
+    static java.util.Collection<GrantedAuthority> currentAuthorities(String subject, UserAccountRepository users) {
+        return users.findByEmailIgnoreCase(subject == null ? "" : subject)
+                .filter(u -> u.isEnabled())
+                .map(u -> (u.getRole() == UserRole.ADMIN
+                        ? java.util.List.of("items:read", "items:delete", "collections:write", "admin:users")
+                        : java.util.List.of("items:read", "collections:write")).stream()
+                        .<GrantedAuthority>map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope))
+                        .toList())
+                .orElseGet(java.util.List::of);
     }
 
     /** Teto de corpo 16KB (espelho do readJson do Worker) via Content-Length. */

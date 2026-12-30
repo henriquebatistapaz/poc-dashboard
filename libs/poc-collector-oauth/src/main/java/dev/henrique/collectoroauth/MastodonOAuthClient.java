@@ -41,7 +41,8 @@ public final class MastodonOAuthClient {
         this(MastodonConfig.originOf(instance), defaultClient());
     }
 
-    MastodonOAuthClient(String origin, HttpClient http) {
+    /** Transporte injetado por quem integra a biblioteca. Ele não pode seguir redirecionamentos, para não vazar credenciais. */
+    public MastodonOAuthClient(String origin, HttpClient http) {
         this.origin = origin;
         this.http = http;
     }
@@ -89,8 +90,13 @@ public final class MastodonOAuthClient {
     }
 
     static String codeChallenge(String codeVerifier) {
+        return codeChallenge(codeVerifier, "SHA-256");
+    }
+
+    // Seam de teste: algoritmo ausente na JVM.
+    static String codeChallenge(String codeVerifier, String algorithm) {
         try {
-            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+            byte[] digest = java.security.MessageDigest.getInstance(algorithm)
                     .digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         } catch (java.security.NoSuchAlgorithmException exception) {
@@ -208,7 +214,8 @@ public final class MastodonOAuthClient {
 
     public record AuthorizationRequest(URI url, String state, String codeVerifier) {
         @Override public String toString() {
-            return "AuthorizationRequest[url=" + url + ", state=***, codeVerifier=***]";
+            // A query da URL carrega o state: só origem e caminho podem ir para log.
+            return "AuthorizationRequest[url=" + url.resolve(url.getRawPath()) + ", state=***, codeVerifier=***]";
         }
     }
 }

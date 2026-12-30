@@ -1,0 +1,10 @@
+# Atualizações de dependências: PRs semanais, sem deploy automático.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      menores:
+        update-types: [minor, patch]

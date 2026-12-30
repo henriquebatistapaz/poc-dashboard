@@ -128,9 +128,14 @@ public class PasswordResetService {
     }
 
     static String sha256Hex(String text) {
+        return hashHex(text, "SHA-256");
+    }
+
+    // Seam de teste: algoritmo ausente na JVM.
+    static String hashHex(String text, String algorithm) {
         try {
             return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+                    MessageDigest.getInstance(algorithm).digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

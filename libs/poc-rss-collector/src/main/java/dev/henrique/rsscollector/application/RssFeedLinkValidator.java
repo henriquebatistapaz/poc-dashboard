@@ -21,13 +21,13 @@ public class RssFeedLinkValidator {
                     || uri.getFragment() != null) {
                 return false;
             }
-            // HTTPS-only no Dashboard (paridade Worker/PublicHttpsFeedUrlPolicy):
-            // http fora, porta só a padrão 443.
-            if (!scheme.equalsIgnoreCase("https")) {
+            if (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https")) {
                 return false;
             }
+            // Porta só a padrão do esquema: feed público não é desculpa para
+            // varrer serviços em portas arbitrárias de IPs públicos.
             int port = uri.getPort();
-            int defaultPort = 443;
+            int defaultPort = scheme.equalsIgnoreCase("https") ? 443 : 80;
             if (port != -1 && port != defaultPort) {
                 return false;
             }

@@ -16,6 +16,9 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import dev.henrique.dashboard.domain.UserAccount;
+import dev.henrique.dashboard.domain.UserRole;
+import dev.henrique.dashboard.repository.UserAccountRepository;
 import dev.henrique.dashboard.security.JwtConfiguration;
 
 /** Sem DASHBOARD_SCHEDULE_KEY, toda a integração Mastodon responde 503 (AC-10). */
@@ -24,6 +27,7 @@ import dev.henrique.dashboard.security.JwtConfiguration;
 class MastodonIntegrationWithoutKeyTest {
     @Autowired MockMvc mvc;
     @Autowired JwtEncoder encoder;
+    @Autowired UserAccountRepository users;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -34,6 +38,9 @@ class MastodonIntegrationWithoutKeyTest {
     }
 
     private String token() {
+        // O token só vale para usuário existente, e o papel vem do banco.
+        users.findByEmailIgnoreCase("nokey@example.org").orElseGet(() ->
+                users.save(new UserAccount("nokey@example.org", "sem-login", UserRole.OPERATOR)));
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer(JwtConfiguration.ISSUER).subject("nokey@example.org")
                 .issuedAt(now).expiresAt(now.plusSeconds(900)).claim("scope", "collections:write").build();
