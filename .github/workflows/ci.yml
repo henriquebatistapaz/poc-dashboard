@@ -54,7 +54,7 @@ jobs:
           cache: maven
       - name: Instalar bibliotecas locais (libs/)
         run: |
-          for repo in poc-collector poc-rss-collector poc-collector-runner; do
+          for repo in poc-collector poc-rss-collector poc-collector-runner poc-collector-oauth; do
             ./mvnw -B -q -f "libs/${repo}/pom.xml" -DskipTests install
           done
       - name: Testes
@@ -231,7 +231,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Instalar bibliotecas locais (libs/)
         run: |
-          for repo in poc-collector poc-rss-collector poc-collector-runner; do
+          for repo in poc-collector poc-rss-collector poc-collector-runner poc-collector-oauth; do
             ./mvnw -B -q -f "libs/${repo}/pom.xml" -DskipTests install
           done
       - name: Instalar frontend e navegadores
