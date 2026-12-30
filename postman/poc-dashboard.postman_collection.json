@@ -1,0 +1,696 @@
+{
+  "info": {
+    "_postman_id": "e8a912b7-fcf3-577f-b98d-84aaa34ddb9e",
+    "name": "poc-dashboard",
+    "description": "Gerada a partir do OpenAPI. Rode primeiro o login: o token (15 minutos) fica só na variável accessToken da coleção. Para só ler itens, troque a autorização por API Key no cabeçalho X-API-Key.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Acesso liberado', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403, 429]));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "POST /v1/auth/login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "Authenticates an administrator or operator and issues a JWT token",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{usuario}}\",\n  \"password\": \"{{senha}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const corpo = pm.response.json();",
+              "if (corpo.accessToken) pm.collectionVariables.set('accessToken', corpo.accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST /v1/integrations/mastodon/search",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/search",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "search"
+          ]
+        },
+        "description": "Search public Mastodon posts with the current user's token and store them",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"query\": \"exemplo\",\n  \"limit\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /v1/integrations/mastodon/post",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/post",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "post"
+          ]
+        },
+        "description": "Publish a post (public or unlisted, default unlisted) on the current user's Mastodon account",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"exemplo\",\n  \"visibility\": \"exemplo\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /v1/integrations/mastodon/connect",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/connect",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "connect"
+          ]
+        },
+        "description": "Start the OAuth login with a Mastodon instance; returns the URL the user must open",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"instance\": \"exemplo\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /v1/collections",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/collections",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "collections"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "size",
+              "value": "",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Latest collection runs, newest first"
+      }
+    },
+    {
+      "name": "POST /v1/collections",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/collections",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "collections"
+          ]
+        },
+        "description": "Start a collection run in the background; returns the run to poll",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"RSS\",\n  \"input\": \"https://news.ycombinator.com/rss\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /v1/collections/schedules",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/collections/schedules",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "collections",
+            "schedules"
+          ]
+        },
+        "description": "Schedule one collection for a future time",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"RSS\",\n  \"input\": \"https://news.ycombinator.com/rss\",\n  \"scheduledAt\": \"2026-01-01T00:00:00Z\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /v1/auth/password-reset/request",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/auth/password-reset/request",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "auth",
+            "password-reset",
+            "request"
+          ]
+        },
+        "description": "Always answers generically, without revealing whether the account exists",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"operador@example.org\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "POST /v1/auth/password-reset/confirm",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/auth/password-reset/confirm",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "auth",
+            "password-reset",
+            "confirm"
+          ]
+        },
+        "description": "Set a new password with a reset token",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"exemplo\",\n  \"newPassword\": \"exemplo\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "GET /v1/admin/users",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/admin/users",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "admin",
+            "users"
+          ]
+        },
+        "description": "Returns all users and their current roles and status"
+      }
+    },
+    {
+      "name": "POST /v1/admin/users",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/admin/users",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "admin",
+            "users"
+          ]
+        },
+        "description": "Registers a new user with specified role and password",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"operador@example.org\",\n  \"password\": \"troque-esta-senha\",\n  \"role\": \"OPERATOR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /v1/admin/users/{id}/deactivate",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/admin/users/:id/deactivate",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "admin",
+            "users",
+            ":id",
+            "deactivate"
+          ],
+          "variable": [
+            {
+              "key": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "description": "Disables access for the specified user"
+      }
+    },
+    {
+      "name": "POST /v1/admin/password-reset-link",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/admin/password-reset-link",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "admin",
+            "password-reset-link"
+          ]
+        },
+        "description": "Generate a first-access password link (admin only)",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"operador@example.org\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /v1/items",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/items",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "items"
+          ],
+          "query": [
+            {
+              "key": "source",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "q",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "from",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "to",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "size",
+              "value": "",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "List collected items with optional filtering and pagination"
+      }
+    },
+    {
+      "name": "GET /v1/items/{id}",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/items/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "items",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "id",
+              "value": "{{itemId}}"
+            }
+          ]
+        },
+        "description": "Get a single collected item by its identifier"
+      }
+    },
+    {
+      "name": "DELETE /v1/items/{id}",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/items/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "items",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "id",
+              "value": "{{itemId}}"
+            }
+          ]
+        },
+        "description": "Remove a collected item with an audit reason (Admin only)",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Teste\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /v1/integrations/mastodon/connection",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/connection",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "connection"
+          ]
+        },
+        "description": "Connection status of the current user"
+      }
+    },
+    {
+      "name": "DELETE /v1/integrations/mastodon/connection",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/connection",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "connection"
+          ]
+        },
+        "description": "Remove the current user's Mastodon connection"
+      }
+    },
+    {
+      "name": "GET /v1/integrations/mastodon/callback",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/integrations/mastodon/callback",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "integrations",
+            "mastodon",
+            "callback"
+          ],
+          "query": [
+            {
+              "key": "code",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "state",
+              "value": "",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "OAuth callback opened by the browser after Mastodon; redirects back to the panel",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "GET /v1/health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "health"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "GET /v1/collections/{id}",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/collections/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "collections",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "description": "Status and outcome of one collection run"
+      }
+    }
+  ]
+}
