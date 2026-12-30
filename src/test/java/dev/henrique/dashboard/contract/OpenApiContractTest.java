@@ -6,7 +6,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.TreeSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,5 +66,23 @@ class OpenApiContractTest {
         JsonNode securitySchemes = root.path("components").path("securitySchemes");
         assertThat(securitySchemes.has("apiKey")).isTrue();
         assertThat(securitySchemes.has("bearerAuth")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Postman collection has exactly the operations of the OpenAPI specification")
+    void postmanCollectionMatchesOpenApi() throws Exception {
+        String json = mvc.perform(get("/v3/api-docs").header("X-API-Key", "contract-test-key"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Files.writeString(Path.of("target/openapi.json"), json);
+        var operations = new TreeSet<String>();
+        objectMapper.readTree(json).path("paths").properties().forEach(path -> path.getValue().fieldNames()
+                .forEachRemaining(method -> operations.add(method.toUpperCase(Locale.ROOT) + " " + path.getKey())));
+
+        var requests = new TreeSet<String>();
+        objectMapper.readTree(Path.of("postman/poc-dashboard.postman_collection.json").toFile()).path("item")
+                .forEach(item -> requests.add(item.path("name").asText()));
+
+        assertThat(requests).isEqualTo(operations);
     }
 }
