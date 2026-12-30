@@ -1,0 +1,4 @@
+poc-collector e4b3bb0367b200de35054281abb90f46582ef0e3
+poc-rss-collector e599b4183bc03f1026729629e7581ca06463dc2a
+poc-collector-runner 480e687b99a9282c36dc51e44feef3300abea01b
+poc-collector-oauth 9aa607a5f3bf9e3b3da8d3d9919beaf52f7b574c

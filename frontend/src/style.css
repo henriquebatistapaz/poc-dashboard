@@ -1828,6 +1828,6 @@ button.nav-item {
   background: none;
   border: 0;
   cursor: pointer;
-  font: inherit;
+  font-family: inherit;
   text-align: left;
 }
