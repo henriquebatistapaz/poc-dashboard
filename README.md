@@ -35,7 +35,11 @@ Errors: 400 invalid input/item fields, 401 missing/invalid credentials, 403 a re
 
 `GET /v1/items` accepts `source`, case-insensitive title query `q`, collection instants `from`/`to`, zero-based `page` and `size` (default 20, clamped to 1–100). Results sort by collection time and ID descending. Reversed date ranges return 400. Detail returns 404 for an unknown ID.
 
-Swagger UI: `/swagger-ui.html`; OpenAPI: `/v3/api-docs`. Both are available without authentication for local development. Swagger Authorize supports the read API key and Bearer JWT.
+Swagger UI: `/swagger-ui.html`; OpenAPI: `/v3/api-docs`. Both require the read API key or an admin JWT, like the rest of the API. Swagger Authorize supports both.
+
+## Postman
+
+Import both files from [`postman/`](postman/), select the `poc-dashboard (local)` environment and fill the secret variables `usuario` and `senha`. Run `POST /v1/auth/login` first: the collection keeps the 15-minute token and sends it on the other requests. `OpenApiContractTest` fails if the collection and the OpenAPI document diverge.
 
 ## Mastodon com conta própria (OAuth)
 
