@@ -19,14 +19,13 @@ public final class RssFeedParser {
     public static final int MAX_ITEMS = 100;
 
     public List<FeedItem> parse(byte[] document, CollectorSource source) {
-        XMLStreamReader reader = null;
         try {
             XMLInputFactory factory = XMLInputFactory.newFactory();
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty("javax.xml.stream.isSupportingExternalEntities", false);
             factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
             factory.setXMLResolver(RssFeedParser::resolveExternal);
-            reader = factory.createXMLStreamReader(new ByteArrayInputStream(document));
+            XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(document));
             List<FeedItem> items = new ArrayList<>();
             MutableItem current = null;
             boolean recognizedRoot = false;
@@ -72,11 +71,10 @@ public final class RssFeedParser {
                 }
             }
             if (!recognizedRoot) throw new FeedParseException("Document is not a supported RSS or Atom feed.");
+            reader.close();
             return List.copyOf(items);
         } catch (XMLStreamException | IllegalArgumentException e) {
             throw new FeedParseException("Feed XML is invalid or contains a rejected link.", e);
-        } finally {
-            if (reader != null) try { reader.close(); } catch (XMLStreamException ignored) { }
         }
     }
 

@@ -755,6 +755,64 @@ describe('App', () => {
     wrapper.unmount()
     window.history.replaceState({}, '', '/')
   })
+  it('opens the protected API docs in the new tab, falls back to the current one, and closes the tab on error', async () => {
+    let docsStatus = 200
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/v1/auth/login')) return jsonResponse({ accessToken: 'tok-d', tokenType: 'Bearer', expiresIn: 900 })
+      if (url.includes('/swagger-ui.html')) return new Response('<html></html>', { status: docsStatus })
+      if (url.includes('/v1/collections?')) return jsonResponse([])
+      return jsonResponse({ items: [], total: 0, page: 0, size: 10 })
+    }))
+    const createObjectURL = vi.fn(() => '#docs-blob')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL }))
+    const tab = { location: { href: '' }, close: vi.fn() }
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    window.history.replaceState({}, '', '/')
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [i18n] } })
+    await wrapper.get('#login-email').setValue('admin@example.test')
+    await wrapper.get('#login-password').setValue('pw')
+    await wrapper.get('form.login-form').trigger('submit')
+    await flushPromises()
+
+    const docsButton = () => wrapper.findAll('button.nav-item').find((button) => button.text().includes(i18n.global.t('dashboard.apiDocs')))!
+    const clickDocs = async () => {
+      await docsButton().trigger('click')
+      await flushPromises()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    await clickDocs()
+    expect(tab.location.href).toBe('#docs-blob')
+
+    open.mockReturnValue(null)
+    await clickDocs()
+    expect(window.location.hash).toBe('#docs-blob')
+
+    docsStatus = 500
+    await clickDocs()
+    open.mockReturnValue(tab as unknown as Window)
+    await clickDocs()
+    expect(tab.close).toHaveBeenCalledTimes(1)
+    expect(createObjectURL).toHaveBeenCalledTimes(2)
+
+    await wrapper.get('[data-testid="mobile-menu-toggle"]').trigger('click')
+    await flushPromises()
+    for (const button of wrapper.findAll('#mobile-nav-drawer button.nav-item')) {
+      if (button.text().includes(i18n.global.t('dashboard.apiDocs'))) await button.trigger('click')
+    }
+    await flushPromises()
+    expect(wrapper.find('#mobile-nav-drawer').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="mobile-menu-toggle"]').trigger('click')
+    await flushPromises()
+    const privacyLink = wrapper.get('#mobile-nav-drawer a[href="/privacidade.html"]')
+    privacyLink.element.addEventListener('click', (event) => event.preventDefault())
+    await privacyLink.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#mobile-nav-drawer').exists()).toBe(false)
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/')
+  })
 })
 
 describe('App reset route', () => {

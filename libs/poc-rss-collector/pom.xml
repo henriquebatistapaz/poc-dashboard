@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.4</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -17,11 +17,11 @@
     <name>RSS Collector Mini</name>
     <description>Private mini project specification for collecting links from RSS and Atom feeds</description>
 
-    <properties><mockito.version>5.24.0</mockito.version><byte-buddy.version>1.18.17</byte-buddy.version>
+    <properties><mockito.version>5.25.0</mockito.version><byte-buddy.version>1.18.17</byte-buddy.version>
         <lombok.version>1.18.48</lombok.version>
         <java.version>27</java.version>
     
-    <springdoc-openapi-starter-webmvc-ui.version>3.2.0</springdoc-openapi-starter-webmvc-ui.version>
+    <springdoc-openapi-starter-webmvc-ui.version>3.3.1</springdoc-openapi-starter-webmvc-ui.version>
         <!-- CVE-2026-142546/142547/150521: Boot 4.1.4 ainda gerencia Jackson vulnerável. -->
         <jackson-bom.version>3.1.10</jackson-bom.version>
         <jackson-2-bom.version>2.21.10</jackson-2-bom.version>
@@ -31,7 +31,7 @@
 
     <dependencies>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-kafka</artifactId></dependency>
-        <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.54.1.0</version></dependency>
+        <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.55.0.0</version></dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>

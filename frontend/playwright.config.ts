@@ -10,6 +10,8 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     locale: 'pt-BR',
+    // O service worker responderia no lugar das rotas simuladas (page.route).
+    serviceWorkers: 'block',
     viewport: { width: 1440, height: 1050 },
     launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
     trace: 'retain-on-failure',

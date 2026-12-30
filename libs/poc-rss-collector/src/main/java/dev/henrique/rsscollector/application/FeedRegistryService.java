@@ -124,11 +124,9 @@ public class FeedRegistryService {
         String scheme = source.getScheme().toLowerCase(Locale.ROOT);
         String host = source.getHost().toLowerCase(Locale.ROOT);
         if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
-        int port = source.getPort();
-        if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) port = -1;
+        // O validador só aceita a porta padrão do esquema, então ela sai da URL normalizada.
         String authority = host.contains(":") ? "[" + host + "]" : host;
-        return URI.create(scheme + "://" + authority + (port < 0 ? "" : ":" + port)
-                + source.getRawPath()
+        return URI.create(scheme + "://" + authority + source.getRawPath()
                 + (source.getRawQuery() == null ? "" : "?" + source.getRawQuery())).normalize();
     }
 

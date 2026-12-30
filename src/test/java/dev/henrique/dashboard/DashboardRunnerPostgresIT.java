@@ -9,6 +9,10 @@ import dev.henrique.collector.source.*;
 import dev.henrique.dashboard.repository.CollectedItemRepository;
 import dev.henrique.dashboard.repository.ItemRemovalRepository;
 import dev.henrique.dashboard.integration.RemovalAwareCollectionGateway;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -213,7 +217,7 @@ class DashboardRunnerPostgresIT {
     @TestConfiguration(proxyBeanMethods = false)
     static class FixtureConfiguration {
         @Bean
-        FakeHttp restFixtureHttp() {
+        HttpServer restFixtureHttp() throws IOException {
             Map<String, String> responses = Map.of(
                     "/mastodon", "[{\"id\":\"rest-1\",\"content\":\"<p>Integration title</p>\",\"url\":\"https://mastodon.social/@demo/1\"}]",
                     "/lemmy", "{\"posts\":[{\"post\":{\"id\":1,\"name\":\"Integration title\",\"url\":\"https://lemmy.world/post/1\"}}]}",
@@ -225,17 +229,21 @@ class DashboardRunnerPostgresIT {
                     "/w/api.php", "{\"query\":{\"search\":[{\"pageid\":42,\"title\":\"Wikipedia fixture\",\"timestamp\":\"2026-11-18T12:00:00Z\"}]}}",
                     "/api/v4/projects", "[{\"id\":7,\"name_with_namespace\":\"org/project\",\"web_url\":\"https://gitlab.com/org/project\",\"last_activity_at\":\"2026-11-18T12:00:00Z\"}]",
                     "/hottest.json", "[{\"short_id\":\"abc123\",\"title\":\"Lobsters fixture\",\"url\":\"https://example.org/lobsters\",\"created_at\":\"2026-11-18T12:00:00Z\"}]");
-            return new FakeHttp(request -> {
-                String path = request.uri().getPath();
+            HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            server.createContext("/", exchange -> {
+                String path = exchange.getRequestURI().getPath();
                 String key = path.startsWith("/mastodon/") ? "/mastodon" : path;
                 byte[] body = responses.getOrDefault(key, "{}").getBytes(StandardCharsets.UTF_8);
-                return new FakeHttp.Reply(200, body,
-                        Map.of("Content-Type", java.util.List.of("application/json")));
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (var output = exchange.getResponseBody()) { output.write(body); }
             });
+            server.start();
+            return server;
         }
 
         @Bean @Primary
-        CollectionGateway fixtureGateway(FakeHttp http, ItemRemovalRepository removals) {
+        CollectionGateway fixtureGateway(HttpServer http, ItemRemovalRepository removals) {
             String rss = """
                 <rss version="2.0"><channel><title>test</title><item><guid>fixture-1</guid>
                 <title>Integration title</title><link>https://example.org/item</link>
@@ -255,13 +263,13 @@ class DashboardRunnerPostgresIT {
             // Only upstream fetching/DNS are fixtures: parsers, runner, SQL, Flyway, security and HTTP API are real.
             var existingSources = new DefaultCollectionGateway(service, url -> atom,
                     new dev.henrique.rsscollector.application.RssFeedParser(urls), urls);
-            URI base = URI.create("http://127.0.0.1:9");
+            URI base = URI.create("http://127.0.0.1:" + http.getAddress().getPort());
             var restSources = DefaultCollectionGateway.fromEnvironment(Map.of(), Map.of(
                     CollectionSource.MASTODON, base.resolve("/mastodon"), CollectionSource.LEMMY, base.resolve("/lemmy"),
                     CollectionSource.DEV_TO, base.resolve("/devto"), CollectionSource.HACKER_NEWS, base.resolve("/hn"),
                     CollectionSource.STACK_EXCHANGE, base.resolve("/stack"), CollectionSource.GITHUB, base.resolve("/github"),
                     CollectionSource.TABNEWS, base.resolve("/tabnews"), CollectionSource.WIKIPEDIA, base.resolve("/w/api.php"),
-                    CollectionSource.GITLAB, base.resolve("/api/v4/projects"), CollectionSource.LOBSTERS, base), http);
+                    CollectionSource.GITLAB, base.resolve("/api/v4/projects"), CollectionSource.LOBSTERS, base));
             CollectionGateway delegate = (source, input) -> switch (source) {
                 case MASTODON, LEMMY, DEV_TO, HACKER_NEWS, STACK_EXCHANGE, GITHUB, TABNEWS,
                         WIKIPEDIA, GITLAB, LOBSTERS -> restSources.collect(source, input);

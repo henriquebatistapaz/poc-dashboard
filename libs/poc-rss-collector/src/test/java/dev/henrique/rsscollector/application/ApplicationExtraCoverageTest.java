@@ -129,7 +129,7 @@ class ApplicationExtraCoverageTest {
         when(mockFetcher.fetch(anyString())).thenReturn("<rss version='2.0'><channel><title>T</title></channel></rss>");
         FeedRegistryService regSvc = new FeedRegistryService(realVal, mockFetcher, new RssFeedValidator(realVal, parser), parser);
         for (int i = 0; i < 100; i++) {
-            regSvc.register("https://example.com:8443/feed" + i + ".xml");
+            regSvc.register("https://example.com/feed" + i + ".xml");
         }
         assertThrows(IllegalStateException.class, () -> regSvc.register("https://example.com/overflow.xml"));
 

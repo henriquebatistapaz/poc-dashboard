@@ -115,8 +115,11 @@ class CollectionApiTest {
         var readOnly = JwtClaimsSet.builder().issuer("poc-dashboard").subject("reader@example.org")
                 .issuedAt(now).expiresAt(now.plusSeconds(900)).claim("scope", "items:read").build();
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), readOnly)).getTokenValue();
-        mvc.perform(get("/v1/items").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
-        mvc.perform(post("/v1/collections").header("Authorization", "Bearer " + token).contentType("application/json")
+        // Usuário inexistente: o token não vale, mesmo com assinatura e escopo corretos.
+        mvc.perform(get("/v1/items").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        // A chave de leitura lê os itens, mas não inicia coleta.
+        mvc.perform(get("/v1/items").header("X-API-Key", "reader-key")).andExpect(status().isOk());
+        mvc.perform(post("/v1/collections").header("X-API-Key", "reader-key").contentType("application/json")
                 .content("{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\"}")).andExpect(status().isForbidden());
         verifyNoInteractions(runner);
     }

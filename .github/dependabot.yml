@@ -1,15 +1,44 @@
-# Atualizações de dependências (segurança) — PRs semanais, sem deploy automático.
+# Atualizações de dependências: PRs semanais, sem deploy automático.
+# libs/ fica fora: é cópia dos repositórios de origem (scripts/sync-libs.sh).
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /frontend
-    schedule:
-      interval: weekly
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    ignore:
+      # O typescript-eslint e o vue-tsc ainda não aceitam o TypeScript 7.
+      # Remover quando eles aceitarem o TypeScript 7.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      menores:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      menores:
+        update-types: [minor, patch]
