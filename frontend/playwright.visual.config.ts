@@ -17,6 +17,8 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     locale: 'pt-BR',
+    // O service worker responderia no lugar das rotas simuladas (page.route).
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

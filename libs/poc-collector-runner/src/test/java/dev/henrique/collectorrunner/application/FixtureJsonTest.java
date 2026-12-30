@@ -31,6 +31,12 @@ class FixtureJsonTest {
     }
 
     @Test
+    void rejectsMapperWithoutRoot() throws Exception {
+        ObjectMapper semRaiz = org.mockito.Mockito.mock(ObjectMapper.class);
+        assertThrows(IllegalArgumentException.class, () -> FixtureJson.read(semRaiz, "{}"));
+    }
+
+    @Test
     void rejectsMissingBlankAndNonTextFieldsAndInvalidArraysOrInstants() {
         var root = FixtureJson.read(mapper, "{\"blank\":\" \",\"number\":1,\"invalidInstant\":\"later\",\"object\":{}}");
 

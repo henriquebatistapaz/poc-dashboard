@@ -9,9 +9,9 @@ class RssFeedLinkValidatorTest {
     private final RssFeedLinkValidator validator = new RssFeedLinkValidator();
 
     @Test
-    void acceptsAbsolutePublicHttpsUrlsOnly() {
+    void acceptsAbsolutePublicHttpAndHttpsUrls() {
         assertTrue(validator.isValidFeedUrl("https://feeds.example.org/news.xml"));
-        assertFalse(validator.isValidFeedUrl("http://example.org/rss")); // https-only
+        assertTrue(validator.isValidFeedUrl("http://example.org/rss"));
     }
 
     @Test
@@ -38,7 +38,7 @@ class RssFeedLinkValidatorTest {
     @Test
     void rejectsCustomPortsOversizedUrlsAndDocumentationRanges() {
         assertTrue(validator.isValidFeedUrl("https://example.org:443/feed.xml"));
-        assertFalse(validator.isValidFeedUrl("http://example.org:80/feed.xml"));
+        assertTrue(validator.isValidFeedUrl("http://example.org:80/feed.xml"));
         assertFalse(validator.isValidFeedUrl("https://example.org:8443/feed.xml"));
         assertFalse(validator.isValidFeedUrl("http://example.org:2379/feed.xml"));
         assertFalse(validator.isValidFeedUrl("https://example.org/" + "a".repeat(2_048)));

@@ -40,7 +40,8 @@ public final class MastodonSearchService {
                 .build());
     }
 
-    MastodonSearchService(MastodonConfig config, HttpClient http) {
+    /** Transporte injetado por quem integra a biblioteca. Ele não pode seguir redirecionamentos, para não vazar credenciais. */
+    public MastodonSearchService(MastodonConfig config, HttpClient http) {
         if (config == null) throw new IllegalArgumentException("Configuração Mastodon ausente.");
         this.config = config;
         this.http = http;

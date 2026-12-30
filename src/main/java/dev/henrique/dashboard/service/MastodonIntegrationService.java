@@ -97,7 +97,7 @@ public class MastodonIntegrationService {
         var oauthApp = new MastodonOAuthClient.OAuthApp(app.getClientId(), secret, redirectUri);
         var request = client.authorizationRequest(oauthApp);
         states.save(new MastodonOauthState(request.state(), userId, origin, Instant.now(clock).plus(STATE_TTL),
-                request.codeVerifier() == null ? null : cipher.encrypt(request.codeVerifier())));
+                cipher.encrypt(request.codeVerifier())));
         return request.url();
     }
 

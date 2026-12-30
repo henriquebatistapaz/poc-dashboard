@@ -55,7 +55,7 @@ class Cobertura100SourceTest {
     }
 
     @Test
-    void restJsonClientRemainingBranches() {
+    void restJsonClientRemainingBranches() throws Exception {
         FakeHttpClient http = new FakeHttpClient();
         URI endpoint = URI.create("http://127.0.0.1:18080");
 

@@ -29,6 +29,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.jdbc.core.JdbcTemplate;
+import dev.henrique.dashboard.domain.UserAccount;
+import dev.henrique.dashboard.domain.UserRole;
+import dev.henrique.dashboard.repository.UserAccountRepository;
 import dev.henrique.dashboard.security.JwtConfiguration;
 
 /** Fluxo completo de integração Mastodon com transporte falso em processo (sem TCP). */
@@ -42,6 +45,7 @@ class MastodonIntegrationApiTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JwtEncoder encoder;
+    @Autowired UserAccountRepository users;
     @Autowired MastodonConnectionRepository connections;
     @Autowired JdbcTemplate jdbc;
     @Autowired MastodonConnectionRepository connectionRows;
@@ -66,6 +70,9 @@ class MastodonIntegrationApiTest {
     }
 
     private String token(String subject) {
+        // O token só vale para usuário existente, e o papel vem do banco.
+        users.findByEmailIgnoreCase(subject).orElseGet(() ->
+                users.save(new UserAccount(subject, "sem-login", UserRole.OPERATOR)));
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer(JwtConfiguration.ISSUER).subject(subject)
                 .issuedAt(now).expiresAt(now.plusSeconds(900)).claim("scope", "items:read collections:write").build();
@@ -167,7 +174,7 @@ class MastodonIntegrationApiTest {
         Map<String, String> params = query(json.readTree(url).path("authorizationUrl").asText());
         assertEquals("cid", params.get("client_id"));
         assertTrue(params.get("redirect_uri").endsWith("/v1/integrations/mastodon/callback"));
-        assertEquals("read write follow push", params.get("scope"));
+        assertEquals("read:search write:statuses write:favourites", params.get("scope"));
         assertFalse(params.get("state").isBlank());
     }
 
